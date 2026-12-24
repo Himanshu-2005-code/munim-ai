@@ -61,7 +61,7 @@ export default function App() {
     setDocs((d) => [...d.filter((x) => !x.sample), ...out].slice(0, 10));
   }
 
-  async function useSamples() {
+  async function loadSampleDocs() {
     setError("");
     const d = await loadSamples();
     setDocs(d);
@@ -74,7 +74,7 @@ export default function App() {
     const done: string[] = [];
     for (const a of actions) {
       if (a.type === "loadSamples") {
-        current = await useSamples();
+        current = await loadSampleDocs();
         done.push("Loaded 9 sample invoices");
       } else if (a.type === "clearInvoices") {
         current = [];
@@ -235,7 +235,7 @@ export default function App() {
                 </span>
                 <input type="file" multiple accept="application/pdf,image/*,text/plain" onChange={(e) => e.target.files && addFiles(e.target.files)} />
               </label>
-              <button className="sample-btn" onClick={useSamples} disabled={phase === "running"}>
+              <button className="sample-btn" onClick={loadSampleDocs} disabled={phase === "running"}>
                 <Lightning size={18} weight="fill" aria-hidden="true" /> Load the 9 sample invoices (with planted problems)
               </button>
               {docs.length > 0 && (
