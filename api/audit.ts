@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { runAudit } from "../lib/agents.js";
+import { MODELS, runAudit } from "../lib/agents.js";
 import { SAMPLE_TRUTH } from "../lib/samples.js";
 import type { TraceEvent } from "../lib/schema.js";
 
@@ -53,7 +53,7 @@ export async function POST(request: Request): Promise<Response> {
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (e: TraceEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
-      emit({ type: "run", id: crypto.randomUUID(), at: Date.now(), model: "google/gemini-3-flash (backup: google/gemini-2.5-flash)", invoices: body.invoices.length });
+      emit({ type: "run", id: crypto.randomUUID(), at: Date.now(), model: MODELS.label, invoices: body.invoices.length });
       try {
         await runAudit({
           invoices: body.invoices,

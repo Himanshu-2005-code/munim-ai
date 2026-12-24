@@ -13,14 +13,26 @@
   and AI findings are always labelled separately from rule findings.
 */
 import { generateText, Output, tool, isStepCount, type UserContent } from "ai";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { z } from "zod";
 import { checkBatch, checkInvoice, computeTax, validateGstin } from "./gst.js";
 import { InvoiceSchema, type AgentName, type AuditInput, type BuyerProfile, type Finding, type Invoice, type Report, type TraceEvent, type VendorMemory } from "./schema.js";
 
-export const MODELS = { primary: "google/gemini-3-flash", fallback: "google/gemini-2.5-flash" };
+/**
+ * Models. With a Google AI Studio key (GOOGLE_GENERATIVE_AI_API_KEY) Munim calls Gemini directly;
+ * otherwise it goes through the Vercel AI Gateway. Primary and backup have separate rate limits,
+ * so the backup keeps the run going when the primary is throttled.
+ */
+const hasGoogleKey = typeof process !== "undefined" && !!process.env?.GOOGLE_GENERATIVE_AI_API_KEY;
+const google = hasGoogleKey ? createGoogleGenerativeAI({}) : null;
+export const MODELS = google
+  ? { primary: google("gemini-2.5-flash"), fallback: google("gemini-2.5-flash-lite"), label: "gemini-2.5-flash (backup: gemini-2.5-flash-lite), via Google AI Studio" }
+  : { primary: "google/gemini-3-flash", fallback: "google/gemini-2.5-flash", label: "google/gemini-3-flash (backup: google/gemini-2.5-flash), via Vercel AI Gateway" };
 const PRICE: Record<string, [number, number]> = {
   "google/gemini-3-flash": [0.5, 3],
   "google/gemini-2.5-flash": [0.3, 2.5],
+  "gemini-2.5-flash": [0.3, 2.5],
+  "gemini-2.5-flash-lite": [0.1, 0.4],
 };
 const TIMEOUT_MS = 50_000;
 
@@ -52,8 +64,8 @@ async function callWithFallback<T>(
   const p = opts.models?.primary ?? MODELS.primary;
   const f = opts.models?.fallback ?? MODELS.fallback;
   const chain = [
-    { model: p, name: typeof p === "string" ? p : "primary" },
-    { model: f, name: typeof f === "string" ? f : "fallback" },
+    { model: p, name: typeof p === "string" ? p : p.modelId },
+    { model: f, name: typeof f === "string" ? f : f.modelId },
   ];
   let lastErr: unknown;
   for (let i = 0; i < chain.length; i++) {
@@ -72,8 +84,9 @@ async function callWithFallback<T>(
         lastErr = err;
         const msg = err instanceof Error ? err.message.slice(0, 160) : String(err);
         if (attempt === 0) {
-          opts.emit({ type: "agent", agent, invoice, status: "retry", message: `Call failed (${msg}). Retrying once.`, at: now(), model: chain[i].name });
-          await new Promise((r) => setTimeout(r, 600));
+          const throttled = /429|rate|quota|exhausted/i.test(msg);
+          opts.emit({ type: "agent", agent, invoice, status: "retry", message: throttled ? `Rate limited by ${chain[i].name}. Waiting, then retrying once.` : `Call failed (${msg}). Retrying once.`, at: now(), model: chain[i].name });
+          await new Promise((r) => setTimeout(r, throttled ? 4000 : 600));
         } else if (i === 0) {
           opts.emit({ type: "agent", agent, invoice, status: "fallback", message: `Switching to backup model ${chain[1].name}.`, at: now(), model: chain[1].name });
         }
