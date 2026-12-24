@@ -124,7 +124,7 @@ export default function App() {
           </span>
         </div>
         <button className="ghost" onClick={() => setShowSettings((s) => !s)} aria-expanded={showSettings}>
-          <GearSix size={18} weight="duotone" aria-hidden="true" /> Your business &amp; memory
+          <GearSix size={18} weight="duotone" aria-hidden="true" /> <span className="long">Your business &amp; memory</span><span className="sr-only">Settings</span>
         </button>
       </header>
 

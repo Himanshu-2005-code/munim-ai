@@ -321,7 +321,7 @@ main {
 }
 .model {
   font-size: 0.75rem;
-  color: #9fb4a6;
+  color: #b3c6ba;
 }
 .crew {
   list-style: none;
@@ -414,7 +414,7 @@ main {
   margin: 0;
 }
 .t {
-  color: #6f877a;
+  color: #93ab9e;
   font-size: 0.75rem;
   padding-top: 2px;
 }
@@ -425,7 +425,7 @@ main {
   color: #d3ddd6;
 }
 .ms {
-  color: #6f877a;
+  color: #93ab9e;
   font-size: 0.75rem;
 }
 .s-retry .msg,
@@ -930,5 +930,46 @@ main {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+@media (max-width: 560px) {
+  main {
+    padding: 16px;
+  }
+  .masthead {
+    padding: 10px 16px;
+  }
+  .masthead .ghost .long {
+    display: none;
+  }
+  .brand small {
+    display: none;
+  }
+  .crew {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .crew li {
+    padding: 8px 2px;
+  }
+  .crew li b {
+    font-size: 0.62rem;
+    overflow-wrap: anywhere;
+  }
+  .ledger-sheet {
+    padding-left: 38px;
+  }
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+@media (min-width: 561px) {
+  .masthead .ghost .sr-only {
+    display: none;
   }
 }

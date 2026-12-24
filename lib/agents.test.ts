@@ -1,34 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { MockLanguageModelV4 } from "ai/test";
+
 import { applyCorrection, runAudit, statusOf } from "./agents";
+import { fakeModel } from "./mock-model";
 import { SAMPLES, PROFILE, DEMO_MEMORY, SAMPLE_TRUTH } from "./samples";
-import type { Invoice, TraceEvent } from "./schema";
-
-const usage = { inputTokens: { total: 100, noCache: 100, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 50, text: 50, reasoning: 0 } };
-const reply = (text: string) => ({ content: [{ type: "text" as const, text }], finishReason: { unified: "stop" as const, raw: "stop" }, usage, warnings: [] });
-
-/** A fake model that plays every agent: it looks at the system prompt to know its role. */
-function fakeModel(opts: { misreadS1?: boolean; fail?: boolean } = {}) {
-  return new MockLanguageModelV4({
-    doGenerate: async (call) => {
-      if (opts.fail) throw new Error("gateway unavailable");
-      const sys = JSON.stringify(call.prompt.find((m) => m.role === "system"));
-      const user = JSON.stringify(call.prompt.filter((m) => m.role === "user"));
-      if (sys.includes("Reader agent")) {
-        const id = user.match(/SAMPLE:(s\d)/)?.[1] ?? "s1";
-        const inv = structuredClone(SAMPLE_TRUTH[id]) as Invoice;
-        if (opts.misreadS1 && id === "s1") inv.totals.grandTotal = (inv.totals.grandTotal ?? 0) + 900;
-        return reply(JSON.stringify(inv));
-      }
-      if (sys.includes("Investigator agent")) {
-        const misreads = opts.misreadS1 && user.includes("KPI/26-27/0418") && user.includes("grand-total") ? [{ code: "grand-total", field: "totals.grandTotal", correctValue: SAMPLE_TRUTH.s1.totals.grandTotal, evidence: "Printed total is lower" }] : [];
-        return reply(JSON.stringify({ misreads, confirmed: [], extra: [] }));
-      }
-      if (sys.includes("Reporter agent")) return reply(JSON.stringify({ headline: "Some invoices need attention.", summary: "Checked.", reasons: [], actions: ["Fix it"] }));
-      return reply("ok");
-    },
-  });
-}
+import type { TraceEvent } from "./schema";
 
 const docs = (ids: string[]) => ids.map((id) => ({ id, name: SAMPLES.find((s) => s.id === id)!.file, text: `SAMPLE:${id}` }));
 

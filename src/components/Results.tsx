@@ -78,7 +78,7 @@ function InvoiceRow({ p, inv, findings, confidence }: { p: Report["perInvoice"][
   const [open, setOpen] = useState(p.status !== "pass");
   const [showData, setShowData] = useState(false);
   const S = STATUS[p.status];
-  const shown = findings.filter((f) => f.severity !== "info");
+  const shown = groupFindings(findings.filter((f) => f.severity !== "info"));
   const notes = findings.filter((f) => f.severity === "info");
   return (
     <li className={`row st-${p.status}`}>
@@ -127,6 +127,27 @@ function InvoiceRow({ p, inv, findings, confidence }: { p: Report["perInvoice"][
       )}
     </li>
   );
+}
+
+/** One card per problem: the same issue on several lines becomes "Lines 1 and 2: …". */
+export function groupFindings(list: Finding[]): Finding[] {
+  const out: Finding[] = [];
+  const seen = new Map<string, { f: Finding; lines: string[] }>();
+  for (const f of list) {
+    const m = f.title.match(/^Line (\d+): (.*)$/);
+    const key = m ? `${f.code}|${m[2]}` : `${f.code}|${f.title}|${f.detail}`;
+    const g = seen.get(key);
+    if (g && m) {
+      g.lines.push(m[1]);
+      g.f.title = `Lines ${g.lines.slice(0, -1).join(", ")} and ${g.lines.at(-1)}: ${m[2]}`;
+      g.f.expected = g.f.found = undefined;
+    } else if (!g) {
+      const copy = { ...f };
+      seen.set(key, { f: copy, lines: m ? [m[1]] : [] });
+      out.push(copy);
+    }
+  }
+  return out;
 }
 
 function FindingItem({ f }: { f: Finding }) {
