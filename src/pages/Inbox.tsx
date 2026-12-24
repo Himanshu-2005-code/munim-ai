@@ -30,7 +30,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     if (decided === "open") r = r.filter((x) => !dec(x.id));
     if (decided === "done") r = r.filter((x) => dec(x.id));
     const t = q.trim().toLowerCase();
-    if (t) r = r.filter((x) => [x.invoice.supplier.name, x.invoice.invoiceNumber, x.invoice.supplier.gstin, x.label].some((v) => v?.toLowerCase().includes(t)));
+    if (t) r = r.filter((x) => [x.invoice.supplier.name, x.invoice.invoiceNumber, x.invoice.supplier.taxId, x.label].some((v) => v?.toLowerCase().includes(t)));
     const rank = { hold: 0, review: 1, pass: 2 };
     r.sort((a, b) => (sort === "amount" ? (b.invoice.totals.grandTotal ?? 0) - (a.invoice.totals.grandTotal ?? 0) : sort === "supplier" ? (a.invoice.supplier.name ?? "").localeCompare(b.invoice.supplier.name ?? "") : sort === "risk" ? rank[a.status] - rank[b.status] : b.at.localeCompare(a.at) || rank[a.status] - rank[b.status]));
     return r;
@@ -144,7 +144,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                       </td>
                       <td>
                         <b>{r.invoice.supplier.name ?? "—"}</b>
-                        <small className="mono">{r.invoice.supplier.gstin ?? ""}</small>
+                        <small className="mono">{r.invoice.supplier.taxId ?? ""}</small>
                       </td>
                       <td>
                         {r.invoice.invoiceNumber ?? "—"}

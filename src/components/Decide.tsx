@@ -18,7 +18,7 @@ export interface Decision {
   at: string;
 }
 
-export const decisionKey = (label: string, inv?: Invoice) => `${inv?.supplier.gstin ?? inv?.supplier.name ?? label}|${inv?.invoiceNumber ?? label}`;
+export const decisionKey = (label: string, inv?: Invoice) => `${inv?.supplier.taxId ?? inv?.supplier.name ?? label}|${inv?.invoiceNumber ?? label}`;
 
 const LABEL: Record<DecisionKind, string> = { pay: "Approved to pay", query: "Queried with supplier", hold: "On hold" };
 

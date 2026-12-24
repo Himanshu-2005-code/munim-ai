@@ -14,7 +14,7 @@ export function fakeModel(opts: { misreadS1?: boolean; fail?: boolean; delayMs?:
       const sys = JSON.stringify(call.prompt.find((m) => m.role === "system"));
       const user = JSON.stringify(call.prompt.filter((m) => m.role === "user"));
       if (sys.includes("Reader agent")) {
-        const id = user.match(/SAMPLE:(s\d)/)?.[1] ?? "s1";
+        const id = user.match(/SAMPLE:(s\d+)/)?.[1] ?? "s1";
         const inv = structuredClone(SAMPLE_TRUTH[id]) as Invoice;
         if (opts.misreadS1 && id === "s1") inv.totals.grandTotal = (inv.totals.grandTotal ?? 0) + 900;
         return reply(JSON.stringify(inv));
@@ -28,7 +28,7 @@ export function fakeModel(opts: { misreadS1?: boolean; fail?: boolean; delayMs?:
         const userMsg = call.prompt.find((m) => m.role === "user");
         const p = JSON.parse(String((userMsg ? (userMsg.content as Array<{ text: string }>) : [{ text: "{}" }])[0].text));
         const holds = p.invoices.filter((i: { status: string }) => i.status === "hold").length;
-        return reply(JSON.stringify({ headline: `Hold ${holds} of ${p.invoices.length} invoices until the suppliers fix them.`, summary: `Parakh found real problems on ${holds} invoices, putting ₹${p.itcAtRisk.toLocaleString("en-IN")} of input tax credit at risk. The rest can be paid or need a quick check.`, reasons: p.invoices.map((i: { invoice: string; findings: string[] }) => ({ invoice: i.invoice, reason: i.findings.find((f) => !f.startsWith("info"))?.split(" — ")[0].replace(/^\w+: /, "") ?? "No problems found." })), actions: ["Call Kaveri Packaging on a known number before paying the new bank account.", "Ask Deccan Steel for a revised invoice with IGST.", "Reject the duplicate Kaveri invoice."] }));
+        return reply(JSON.stringify({ headline: `Hold ${holds} of ${p.invoices.length} invoices until the suppliers fix them.`, summary: `Parakh found real problems on ${holds} invoices, putting ₹${p.taxAtRisk.toLocaleString("en-IN")} of input tax credit at risk. The rest can be paid or need a quick check.`, reasons: p.invoices.map((i: { invoice: string; findings: string[] }) => ({ invoice: i.invoice, reason: i.findings.find((f) => !f.startsWith("info"))?.split(" — ")[0].replace(/^\w+: /, "") ?? "No problems found." })), actions: ["Call Kaveri Packaging on a known number before paying the new bank account.", "Ask Deccan Steel for a revised invoice with IGST.", "Reject the duplicate Kaveri invoice."] }));
       }
       return reply("ok");
     },

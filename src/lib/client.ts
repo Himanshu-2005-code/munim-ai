@@ -89,10 +89,10 @@ export function save(s: Saved) {
 export function learn(memory: VendorMemory[], extracted: Record<string, Invoice>, findings: Finding[]): VendorMemory[] {
   const next = structuredClone(memory);
   for (const [label, inv] of Object.entries(extracted)) {
-    const g = inv.supplier.gstin?.toUpperCase().replace(/\s/g, "");
-    if (!g || g.length !== 15 || findings.some((f) => f.invoice === label && (f.code === "supplier-gstin" || f.code === "duplicate" || f.code === "not-tax-invoice"))) continue;
+    const g = inv.supplier.taxId?.toUpperCase().replace(/\s/g, "");
+    if (!g || g.length !== 15 || findings.some((f) => f.invoice === label && (f.code === "supplier-taxid" || f.code === "duplicate" || f.code === "not-tax-invoice"))) continue;
     const bankChanged = findings.some((f) => f.invoice === label && f.code === "bank-changed");
-    const v = next.find((m) => m.gstin === g);
+    const v = next.find((m) => m.taxId === g);
     if (v) {
       v.invoices += 1;
       v.totalBilled += inv.totals.grandTotal ?? 0;
@@ -100,7 +100,7 @@ export function learn(memory: VendorMemory[], extracted: Record<string, Invoice>
       v.lastSeen = inv.invoiceDate ?? v.lastSeen;
       if (!bankChanged && inv.bankAccount) v.bankAccount = inv.bankAccount;
     } else {
-      next.push({ gstin: g, name: inv.supplier.name ?? g, bankAccount: inv.bankAccount, invoices: 1, totalBilled: inv.totals.grandTotal ?? 0, lastInvoiceNumber: inv.invoiceNumber, lastSeen: inv.invoiceDate ?? undefined });
+      next.push({ taxId: g, name: inv.supplier.name ?? g, bankAccount: inv.bankAccount, invoices: 1, totalBilled: inv.totals.grandTotal ?? 0, lastInvoiceNumber: inv.invoiceNumber, lastSeen: inv.invoiceDate ?? undefined });
     }
   }
   return next;
@@ -148,7 +148,7 @@ export const setNumberStyle = (s: "indian" | "international") => (numberLocale =
 export const inr = (n: number | null | undefined) => (n == null ? "—" : `₹${n.toLocaleString(numberLocale, { maximumFractionDigits: 2 })}`);
 
 export function reportMarkdown(report: Report, findings: Finding[], extracted: Record<string, Invoice>) {
-  const lines = [`# Parakh audit — ${report.verdict.toUpperCase()}`, "", `**${report.headline}**`, "", report.summary, "", `Input tax credit at risk: **${inr(report.itcAtRisk)}**`, "", "## Invoices", ""];
+  const lines = [`# Parakh audit — ${report.verdict.toUpperCase()}`, "", `**${report.headline}**`, "", report.summary, "", `Input tax credit at risk: **${inr(report.taxAtRisk)}**`, "", "## Invoices", ""];
   for (const p of report.perInvoice) {
     const inv = extracted[p.invoice];
     lines.push(`### ${p.invoice} — ${p.status.toUpperCase()}`, inv ? `${inv.supplier.name ?? "?"} · ${inv.invoiceNumber ?? "?"} · ${inv.invoiceDate ?? "?"} · ${inr(inv.totals.grandTotal)}` : "", p.reason, "");

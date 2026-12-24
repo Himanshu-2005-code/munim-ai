@@ -42,7 +42,7 @@ export default function App() {
       page = <Approvals />;
       break;
     case "suppliers":
-      page = parts[1] ? <SupplierDetail gstin={parts[1]} /> : <Suppliers />;
+      page = parts[1] ? <SupplierDetail taxId={parts[1]} /> : <Suppliers />;
       break;
     case "reports":
       page = parts[1] ? <ReportDetail id={parts[1]} /> : <Reports />;

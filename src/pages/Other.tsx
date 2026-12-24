@@ -2,7 +2,7 @@ import { useState } from "react";
 import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, ShieldCheck, Warning, Storefront, SealCheck } from "@phosphor-icons/react";
 import { useSender, addFiles, addSamples, decide, navigate, removeDoc, runAudit, setRequest, stopAudit, useStore, bankKey } from "../store";
 import { SAMPLES } from "../../lib/samples";
-import { validateGstin } from "../../lib/gst";
+import { validateTaxId as validateGstin } from "../../lib/tax";
 import { inr, reportMarkdown, saveFile } from "../lib/client";
 import { AGENTS, AgentIcon } from "../components/AgentIcon";
 import { Trace } from "../components/Trace";
@@ -259,17 +259,17 @@ export function Suppliers() {
             </thead>
             <tbody>
               {memory.map((m) => {
-                const v = validateGstin(m.gstin);
-                const recs = invoices.filter((r) => r.invoice.supplier.gstin?.toUpperCase() === m.gstin);
+                const v = validateGstin(m.taxId);
+                const recs = invoices.filter((r) => r.invoice.supplier.taxId?.toUpperCase() === m.taxId);
                 const issues = recs.filter((r) => r.status === "hold").length;
                 return (
-                  <tr key={m.gstin} className="clickable" onClick={() => navigate(`/suppliers/${m.gstin}`)}>
+                  <tr key={m.taxId} className="clickable" onClick={() => navigate(`/suppliers/${m.taxId}`)}>
                     <td>
                       <b>{m.name}</b>
                       <small>{v.state ?? ""}</small>
                     </td>
                     <td className="mono">
-                      {m.gstin} {v.valid ? <CheckCircle size={14} weight="fill" className="okc" aria-label="valid GSTIN" /> : <Warning size={14} weight="fill" className="badc" aria-label="invalid GSTIN" />}
+                      {m.taxId} {v.valid ? <CheckCircle size={14} weight="fill" className="okc" aria-label="valid GSTIN" /> : <Warning size={14} weight="fill" className="badc" aria-label="invalid GSTIN" />}
                     </td>
                     <td className="num">{m.invoices}</td>
                     <td className="num">{inr(m.totalBilled)}</td>
@@ -286,13 +286,13 @@ export function Suppliers() {
   );
 }
 
-export function SupplierDetail({ gstin }: { gstin: string }) {
+export function SupplierDetail({ taxId }: { taxId: string }) {
   const memory = useStore((s) => s.memory);
   const invoices = useStore((s) => s.invoices);
   const confirmed = useStore((s) => s.confirmedBanks);
-  const m = memory.find((x) => x.gstin === gstin);
-  const recs = invoices.filter((r) => r.invoice.supplier.gstin?.toUpperCase() === gstin);
-  const v = validateGstin(gstin);
+  const m = memory.find((x) => x.taxId === taxId);
+  const recs = invoices.filter((r) => r.invoice.supplier.taxId?.toUpperCase() === taxId);
+  const v = validateGstin(taxId);
   const accounts = [...new Set(recs.map((r) => r.invoice.bankAccount).filter(Boolean))] as string[];
   return (
     <div className="page">
@@ -301,9 +301,9 @@ export function SupplierDetail({ gstin }: { gstin: string }) {
       </button>
       <div className="page-head">
         <div>
-          <h1>{m?.name ?? recs[0]?.invoice.supplier.name ?? gstin}</h1>
+          <h1>{m?.name ?? recs[0]?.invoice.supplier.name ?? taxId}</h1>
           <p className="sub mono">
-            {gstin} · {v.state} · {v.entity}
+            {taxId} · {v.state} · {v.entity}
           </p>
         </div>
       </div>
@@ -396,7 +396,7 @@ export function Reports() {
                       <span className={`pill p-${a.report.verdict === "clear" ? "pass" : a.report.verdict}`}>{a.report.verdict.toUpperCase()}</span>
                     </td>
                     <td className="num">{a.report.perInvoice.length}</td>
-                    <td className="num">{inr(a.report.itcAtRisk)}</td>
+                    <td className="num">{inr(a.report.taxAtRisk)}</td>
                     <td className="num">{(a.durationMs / 1000).toFixed(1)}s</td>
                     <td className="num">${a.report.usage.costUsd.toFixed(4)}</td>
                   </tr>
@@ -498,7 +498,7 @@ export function ReportDetail({ id }: { id: string }) {
         <dl className="figures">
           <div>
             <dt>Input tax credit at risk</dt>
-            <dd className="risk">{inr(r.itcAtRisk)}</dd>
+            <dd className="risk">{inr(r.taxAtRisk)}</dd>
           </div>
           <div>
             <dt>Invoices</dt>

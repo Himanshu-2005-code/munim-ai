@@ -129,7 +129,7 @@ function log(text: string, to?: string) {
   set({ activity: [...state.activity, { id: Date.now() + Math.random(), at: new Date().toISOString(), text, to }] });
 }
 export const decisionFor = (id: string) => state.decisions.find((d) => d.key === id);
-export const bankKey = (inv: Invoice) => `${inv.supplier.gstin?.toUpperCase()}|${(inv.bankAccount ?? "").replace(/\D/g, "")}`;
+export const bankKey = (inv: Invoice) => `${inv.supplier.taxId?.toUpperCase()}|${(inv.bankAccount ?? "").replace(/\D/g, "")}`;
 
 /* ---------- navigation ---------- */
 export function navigate(path: string) {
@@ -243,7 +243,7 @@ export function decide(d: Decision) {
 export function confirmBank(inv: Invoice) {
   set({
     confirmedBanks: [...state.confirmedBanks, bankKey(inv)],
-    memory: state.memory.map((m) => (m.gstin === inv.supplier.gstin?.toUpperCase() ? { ...m, bankAccount: inv.bankAccount } : m)),
+    memory: state.memory.map((m) => (m.taxId === inv.supplier.taxId?.toUpperCase() ? { ...m, bankAccount: inv.bankAccount } : m)),
   });
   log(`Verified new bank account for ${inv.supplier.name}`);
   toast(`Saved the new bank account for ${inv.supplier.name}`);
@@ -317,8 +317,8 @@ export async function applyActions(actions: Action[]) {
     } else if (a.type === "setApprovalLimit") {
       setProfile({ approvalLimit: a.value });
       toast(`Approval limit set to ${inr(a.value)}`);
-    } else if (a.type === "setGstin") {
-      setProfile({ gstin: a.value.toUpperCase() });
+    } else if (a.type === "setTaxId") {
+      setProfile({ taxId: a.value.toUpperCase() });
       toast(`Your GSTIN set to ${a.value.toUpperCase()}`);
     } else if (a.type === "showOnly") navigate(a.status === "all" ? "/inbox" : `/inbox?status=${a.status}`);
     else if (a.type === "decide") {

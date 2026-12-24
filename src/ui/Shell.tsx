@@ -180,7 +180,7 @@ function BusinessCard() {
             <Buildings size={20} weight="duotone" aria-hidden="true" />
             <span>
               <b>{profile.name ?? "Your business"}</b>
-              <small>{profile.gstin ?? "GSTIN not set"}</small>
+              <small>{profile.taxId ?? "GSTIN not set"}</small>
             </span>
           </>
         }
@@ -251,7 +251,7 @@ function Palette({ onClose, openVoice, openUpload }: { onClose: () => void; open
       { group: "Actions", label: "Talk to Parakh (voice)", run: openVoice },
       { group: "Actions", label: "Show invoices on hold", run: () => navigate("/inbox?status=hold") },
       ...[...invoices].reverse().map((r) => ({ group: "Invoices", label: `${r.invoice.supplier.name ?? r.label} · ${r.invoice.invoiceNumber ?? ""}`, sub: r.status.toUpperCase(), run: () => navigate(`/inbox/${encodeURIComponent(r.id)}`) })),
-      ...memory.map((m) => ({ group: "Suppliers", label: m.name, sub: m.gstin, run: () => navigate(`/suppliers/${m.gstin}`) })),
+      ...memory.map((m) => ({ group: "Suppliers", label: m.name, sub: m.taxId, run: () => navigate(`/suppliers/${m.taxId}`) })),
     ];
     const t = q.trim().toLowerCase();
     return (t ? all.filter((x) => (x.label + " " + (x.sub ?? "")).toLowerCase().includes(t)) : all).slice(0, 14);

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { DownloadSimple, UploadSimple, Trash, ArrowsClockwise, Storefront, CheckCircle, Warning } from "@phosphor-icons/react";
 import { OPTIONAL_CHECKS } from "../../lib/schema";
-import { validateGstin } from "../../lib/gst";
+import { validateTaxId as validateGstin } from "../../lib/tax";
 import { deleteAllData, exportData, forgetMemory, importData, navigate, resetDemo, setPrefs, setProfile, toast, useStore, type Prefs } from "../store";
 import { inr, saveFile } from "../lib/client";
 
@@ -66,7 +66,7 @@ export function Settings() {
   const decisions = useStore((s) => s.decisions);
   const fileRef = useRef<HTMLInputElement>(null);
   const [limitText, setLimitText] = useState(String(profile.approvalLimit ?? ""));
-  const g = profile.gstin ? validateGstin(profile.gstin) : null;
+  const g = profile.taxId ? validateGstin(profile.taxId) : null;
   const skip = new Set(profile.skipChecks ?? []);
   const p = <K extends keyof Prefs>(k: K) => (v: Prefs[K]) => setPrefs({ [k]: v } as Partial<Prefs>);
 
@@ -93,7 +93,7 @@ export function Settings() {
               <input value={profile.name ?? ""} onChange={(e) => setProfile({ name: e.target.value })} />
             </Field>
             <Field label="Your GSTIN" hint={g ? <span className={g.valid ? "okc" : "badc"}>{g.valid ? `Valid · ${g.state} · ${g.entity}` : g.problems[0]}</span> : "Invoices billed to a different GSTIN are flagged."}>
-              <input className="mono" maxLength={15} value={profile.gstin ?? ""} onChange={(e) => setProfile({ gstin: e.target.value.toUpperCase().trim() })} />
+              <input className="mono" maxLength={15} value={profile.taxId ?? ""} onChange={(e) => setProfile({ taxId: e.target.value.toUpperCase().trim() })} />
             </Field>
           </section>
 

@@ -1,8 +1,13 @@
 import { z } from "zod";
 import { OPTIONAL_CHECKS } from "../lib/schema.js";
+import { MODELS, runAudit } from "../lib/agents.js";
+import { fetchFx } from "../lib/fx.js";
 
 const OPTIONAL_CODES = OPTIONAL_CHECKS.flatMap((c) => c.codes) as [string, ...string[]];
-import { MODELS, runAudit } from "../lib/agents.js";
+const Cur = z.string().regex(/^[A-Z]{3}$/);
+const Entity = z.object({ id: z.string().max(40), name: z.string().max(160), country: z.string().regex(/^[A-Z]{2}$/), taxId: z.string().max(30).optional(), currency: Cur, state: z.string().max(40).optional() });
+const Po = z.object({ number: z.string().max(40), supplier: z.string().max(160), supplierTaxId: z.string().max(30).optional(), currency: Cur, entityId: z.string().max(40).optional(), date: z.string().max(20).optional(), lines: z.array(z.object({ description: z.string().max(200), quantity: z.number(), unitPrice: z.number() })).max(100) });
+const Receipt = z.object({ poNumber: z.string().max(40), description: z.string().max(200), quantity: z.number(), date: z.string().max(20).optional() });
 import { SAMPLE_TRUTH } from "../lib/samples.js";
 import type { TraceEvent } from "../lib/schema.js";
 
@@ -20,10 +25,19 @@ const Body = z.object({
       }),
     )
     .min(1)
-    .max(10),
+    .max(20),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  purchaseOrders: z.array(Po).max(500).optional(),
+  receipts: z.array(Receipt).max(2000).optional(),
   profile: z.object({
     name: z.string().max(120).optional(),
-    gstin: z.string().max(20).optional(),
+    taxId: z.string().max(30).optional(),
+    homeCurrency: Cur.optional(),
+    entities: z.array(Entity).max(30).optional(),
+    priceTolerance: z.number().min(0).max(50).optional(),
+    qtyTolerance: z.number().min(0).max(50).optional(),
+    requirePo: z.boolean().optional(),
+    defaultTermsDays: z.number().min(0).max(365).optional(),
     approvalLimit: z.number().positive().max(1e10).optional(),
     irn: z.enum(["info", "warning", "error"]).optional(),
     unusualMultiple: z.number().min(1.5).max(20).optional(),
@@ -31,7 +45,7 @@ const Body = z.object({
     investigate: z.boolean().optional(),
   }),
   memory: z
-    .array(z.object({ gstin: z.string().max(20), name: z.string().max(160), bankAccount: z.string().max(40).nullable().optional(), invoices: z.number(), totalBilled: z.number(), lastInvoiceNumber: z.string().max(40).nullable().optional(), lastSeen: z.string().max(20).optional() }))
+    .array(z.object({ taxId: z.string().max(30), name: z.string().max(160), bankAccount: z.string().max(40).nullable().optional(), invoices: z.number(), totalBilled: z.number(), lastInvoiceNumber: z.string().max(40).nullable().optional(), lastSeen: z.string().max(20).optional() }))
     .max(500),
 });
 
@@ -66,12 +80,19 @@ export async function POST(request: Request): Promise<Response> {
       const emit = (e: TraceEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
       emit({ type: "run", id: crypto.randomUUID(), at: Date.now(), model: MODELS.label, invoices: body.invoices.length });
       try {
+        const fx = await fetchFx();
+        // The browser's local date, accepted only within a day of the server clock (time zones differ).
+        const utc = Date.now();
+        const today = body.today && Math.abs(Date.parse(body.today) - utc) < 36 * 3600_000 ? body.today : new Date(utc).toISOString().slice(0, 10);
         await runAudit({
           invoices: body.invoices,
           profile: body.profile,
-          memory: body.memory.map((m) => ({ ...m, gstin: m.gstin.toUpperCase() })),
+          memory: body.memory.map((m) => ({ ...m, taxId: m.taxId.toUpperCase() })),
+          purchaseOrders: body.purchaseOrders,
+          receipts: body.receipts,
+          fx,
           emit,
-          today: new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10),
+          today,
           sampleTruth: SAMPLE_TRUTH,
         });
       } catch (err) {

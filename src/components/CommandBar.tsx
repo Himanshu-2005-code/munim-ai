@@ -139,7 +139,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
                       </label>
                       <label>
                         GSTIN
-                        <input value={a.invoice.supplierGstin ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.supplierGstin = e.target.value.toUpperCase() || null))} placeholder="optional" />
+                        <input value={a.invoice.supplierTaxId ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.supplierTaxId = e.target.value.toUpperCase() || null))} placeholder="optional" />
                       </label>
                       {a.invoice.items.map((it, k) => (
                         <div className="item" key={k}>
@@ -157,7 +157,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
                           </label>
                           <label>
                             GST %
-                            <input type="number" value={it.gstRate ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.items[k].gstRate = e.target.value === "" ? null : Number(e.target.value)))} />
+                            <input type="number" value={it.taxRate ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.items[k].taxRate = e.target.value === "" ? null : Number(e.target.value)))} />
                           </label>
                         </div>
                       ))}

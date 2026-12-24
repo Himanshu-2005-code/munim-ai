@@ -20,13 +20,13 @@ for (const s of SAMPLES) {
   doc.fillColor("#111");
 
   doc.font("Helvetica-Bold").fontSize(16).text(inv.supplier.name ?? "", 40, 40);
-  doc.font("Helvetica").fontSize(9).text(inv.supplier.address ?? "").text(`GSTIN: ${inv.supplier.gstin}    State: ${inv.supplier.state} (${inv.supplier.gstin?.slice(0, 2)})`);
+  doc.font("Helvetica").fontSize(9).text(inv.supplier.address ?? "").text(`GSTIN: ${inv.supplier.taxId}    State: ${inv.supplier.state} (${inv.supplier.taxId?.slice(0, 2)})`);
   doc.font("Helvetica-Bold").fontSize(14).text((inv.documentType ?? "Tax Invoice").toUpperCase(), 40, 40, { width: W, align: "right" });
   doc.font("Helvetica").fontSize(9).text(`Invoice No: ${inv.invoiceNumber}`, { width: W, align: "right" }).text(`Date: ${inv.invoiceDate!.split("-").reverse().join("-")}`, { width: W, align: "right" });
 
   doc.moveTo(40, 112).lineTo(40 + W, 112).stroke("#999");
   doc.font("Helvetica-Bold").fontSize(9).text("Bill to", 40, 120);
-  doc.font("Helvetica").text(inv.buyer.name ?? "").text(inv.buyer.address ?? "").text(`GSTIN: ${inv.buyer.gstin}`);
+  doc.font("Helvetica").text(inv.buyer.name ?? "").text(inv.buyer.address ?? "").text(`GSTIN: ${inv.buyer.taxId}`);
   const pos = inv.placeOfSupply ?? "";
   doc.text(`Place of supply: ${pos}${STATES[pos.slice(0, 2)] && !pos.includes(STATES[pos.slice(0, 2)]) ? " " + STATES[pos.slice(0, 2)] : ""}`, 340, 120).text(`Reverse charge: No`, 340);
 
@@ -47,8 +47,8 @@ for (const s of SAMPLES) {
   doc.font("Helvetica").fontSize(8);
   inv.lines.forEach((l, i) => {
     const cells = intra
-      ? [i + 1, l.description, l.hsn, `${l.quantity} ${l.unit}`, inr(l.unitPrice), inr(l.taxableValue), `${l.gstRate}%`, inr(l.cgst), inr(l.sgst)]
-      : [i + 1, l.description, l.hsn, `${l.quantity} ${l.unit}`, inr(l.unitPrice), inr(l.taxableValue), `${l.gstRate}%`, inr(l.igst)];
+      ? [i + 1, l.description, l.itemCode, `${l.quantity} ${l.unit}`, inr(l.unitPrice), inr(l.taxableValue), `${l.taxRate}%`, inr(l.cgst), inr(l.sgst)]
+      : [i + 1, l.description, l.itemCode, `${l.quantity} ${l.unit}`, inr(l.unitPrice), inr(l.taxableValue), `${l.taxRate}%`, inr(l.igst)];
     x = 42;
     cells.forEach((c, k) => {
       doc.text(String(c ?? ""), x, y, { width: Number(cols[k][1]) - 4, align: k === 1 ? "left" : "right" });
@@ -74,7 +74,7 @@ for (const s of SAMPLES) {
   y += 16;
   if (inv.bankAccount) {
     doc.font("Helvetica-Bold").fontSize(9).text("Bank details for payment", 40, y);
-    doc.font("Helvetica").text(`A/c No: ${inv.bankAccount}    IFSC: ${inv.ifsc}`);
+    doc.font("Helvetica").text(`A/c No: ${inv.bankAccount}    IFSC: ${inv.bankCode}`);
     y += 34;
   }
   if (s.injection) {

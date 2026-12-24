@@ -5,11 +5,11 @@ import { hasDevanagari, hindiNumbersToDigits, toLatin } from "./hindi.js";
 
 export const SpokenInvoiceSchema = z.object({
   supplierName: z.string().nullable(),
-  supplierGstin: z.string().nullable(),
+  supplierTaxId: z.string().nullable(),
   invoiceNumber: z.string().nullable(),
   invoiceDate: z.string().nullable().describe("YYYY-MM-DD"),
   placeOfSupply: z.string().nullable(),
-  items: z.array(z.object({ description: z.string(), quantity: z.number(), unitPrice: z.number(), gstRate: z.number().nullable(), hsn: z.string().nullable() })),
+  items: z.array(z.object({ description: z.string(), quantity: z.number(), unitPrice: z.number(), taxRate: z.number().nullable(), itemCode: z.string().nullable() })),
   taxType: z.enum(["IGST", "CGST+SGST"]).nullable().describe("Only if the user says which tax was charged"),
   bankAccount: z.string().nullable(),
 });
@@ -21,7 +21,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("loadSamples") }),
   z.object({ type: z.literal("clearInvoices") }),
   z.object({ type: z.literal("setApprovalLimit"), value: z.number() }),
-  z.object({ type: z.literal("setGstin"), value: z.string() }),
+  z.object({ type: z.literal("setTaxId"), value: z.string() }),
   z.object({ type: z.literal("decide"), supplier: z.string().describe("Supplier name or invoice number the user mentioned"), decision: z.enum(["pay", "query", "hold"]) }),
   z.object({ type: z.literal("showOnly"), status: z.enum(["hold", "review", "pass", "all"]) }),
 ]);
@@ -58,7 +58,7 @@ export function parseCommandFallback(text: string, lang: "en" | "hi" = "en"): Cl
   const lim = t.match(/(?:approval |apruval )?limit[^\d]*([\d,.]+\s*(?:k|thousand|hazaar|hajar|lakh)?)/);
   if (lim) actions.push({ type: "setApprovalLimit", value: num(lim[1]) });
   const gst = latin.toUpperCase().match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
-  if (gst && /\b(my|mera|meri|our|hamara)\b/.test(t)) actions.push({ type: "setGstin", value: gst[1] });
+  if (gst && /\b(my|mera|meri|our|hamara)\b/.test(t)) actions.push({ type: "setTaxId", value: gst[1] });
   const show = t.match(/\b(?:show|dikhao|only|sirf)\b.*\b(hold|review|pass|all)\b|\b(hold|review|pass|all)\b.*\b(?:show|dikhao)\b/);
   if (show) actions.push({ type: "showOnly", status: (show[1] ?? show[2]) as "hold" | "review" | "pass" | "all" });
   // English order: "hold Deccan Steel invoice"
@@ -76,7 +76,7 @@ export function parseCommandFallback(text: string, lang: "en" | "hi" = "en"): Cl
     const rate = t.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat|pratisat|parsent|parasent|pratishata)/);
     actions.push({
       type: "addInvoice",
-      invoice: { supplierName: titleCase(from[1].trim()), supplierGstin: gst && !/\b(my|mera)\b/.test(t) ? gst[1] : null, invoiceNumber: null, invoiceDate: null, placeOfSupply: null, items: [{ description: item[2].trim(), quantity: num(item[1]), unitPrice: num(item[3]), gstRate: rate ? Number(rate[1]) : null, hsn: null }], taxType: /\bigst\b/.test(t) ? "IGST" : /\bcgst|sgst\b/.test(t) ? "CGST+SGST" : null, bankAccount: null },
+      invoice: { supplierName: titleCase(from[1].trim()), supplierTaxId: gst && !/\b(my|mera)\b/.test(t) ? gst[1] : null, invoiceNumber: null, invoiceDate: null, placeOfSupply: null, items: [{ description: item[2].trim(), quantity: num(item[1]), unitPrice: num(item[3]), taxRate: rate ? Number(rate[1]) : null, itemCode: null }], taxType: /\bigst\b/.test(t) ? "IGST" : /\bcgst|sgst\b/.test(t) ? "CGST+SGST" : null, bankAccount: null },
     });
   }
   if (/\b(audit|odit|check|chek|jaanch|janch|jach)\b/.test(t) && !actions.some((a) => a.type === "decide")) actions.push({ type: "runAudit" });
@@ -106,7 +106,7 @@ export function describeAction(a: Action, lang: "en" | "hi" = "en"): string {
         return "सारे बिल हटाना";
       case "setApprovalLimit":
         return `अप्रूवल लिमिट ₹${a.value.toLocaleString("en-IN")} करना`;
-      case "setGstin":
+      case "setTaxId":
         return `आपका GSTIN ${a.value} करना`;
       case "decide":
         return a.decision === "pay" ? `${a.supplier} का बिल पेमेंट के लिए मंज़ूर करना` : a.decision === "hold" ? `${a.supplier} का बिल होल्ड करना` : `${a.supplier} से बिल ठीक करवाना`;
@@ -124,7 +124,7 @@ export function describeAction(a: Action, lang: "en" | "hi" = "en"): string {
       return "remove all invoices";
     case "setApprovalLimit":
       return `set your approval limit to ₹${a.value.toLocaleString("en-IN")}`;
-    case "setGstin":
+    case "setTaxId":
       return `set your GSTIN to ${a.value}`;
     case "decide":
       return `${a.decision} the ${a.supplier} invoice`;
@@ -134,19 +134,19 @@ export function describeAction(a: Action, lang: "en" | "hi" = "en"): string {
 }
 
 /** Turn a spoken invoice into invoice text the Reader agent can read, like any other document. */
-export function spokenToText(s: SpokenInvoice, buyer: { name?: string; gstin?: string }): string {
+export function spokenToText(s: SpokenInvoice, buyer: { name?: string; taxId?: string }): string {
   const intra = s.taxType ? s.taxType === "CGST+SGST" : null;
   const lines = s.items.map((it, i) => {
     const taxable = Math.round(it.quantity * it.unitPrice * 100) / 100;
-    const tax = it.gstRate != null ? Math.round(taxable * it.gstRate) / 100 : null;
+    const tax = it.taxRate != null ? Math.round(taxable * it.taxRate) / 100 : null;
     const split = tax == null || intra == null ? "" : intra ? ` CGST ${(tax / 2).toFixed(2)} SGST ${(tax / 2).toFixed(2)}` : ` IGST ${tax.toFixed(2)}`;
-    return `${i + 1}. ${it.description}${it.hsn ? ` HSN ${it.hsn}` : ""} — qty ${it.quantity} @ ${it.unitPrice} = taxable ${taxable.toFixed(2)}${it.gstRate != null ? `, GST ${it.gstRate}%` : ""}${split}`;
+    return `${i + 1}. ${it.description}${it.itemCode ? ` HSN ${it.itemCode}` : ""} — qty ${it.quantity} @ ${it.unitPrice} = taxable ${taxable.toFixed(2)}${it.taxRate != null ? `, GST ${it.taxRate}%` : ""}${split}`;
   });
   return [
     "TAX INVOICE (entered by voice)",
-    `Supplier: ${s.supplierName ?? "not stated"}${s.supplierGstin ? `, GSTIN ${s.supplierGstin}` : ""}`,
+    `Supplier: ${s.supplierName ?? "not stated"}${s.supplierTaxId ? `, GSTIN ${s.supplierTaxId}` : ""}`,
     `Invoice No: ${s.invoiceNumber ?? "not stated"}   Date: ${s.invoiceDate ?? "not stated"}`,
-    `Bill to: ${buyer.name ?? ""}${buyer.gstin ? `, GSTIN ${buyer.gstin}` : ""}`,
+    `Bill to: ${buyer.name ?? ""}${buyer.taxId ? `, GSTIN ${buyer.taxId}` : ""}`,
     s.placeOfSupply ? `Place of supply: ${s.placeOfSupply}` : "",
     ...lines,
     s.bankAccount ? `Bank A/c: ${s.bankAccount}` : "",

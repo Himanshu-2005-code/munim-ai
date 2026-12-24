@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
 import { clerk, describeAction, draftFallback, drafter, parseCommandFallback, spokenToText } from "./assistant";
-import { checkInvoice } from "./gst";
-import { SAMPLE_TRUTH, PROFILE } from "./samples";
+import { checkInvoice } from "./tax";
+import { SAMPLE_TRUTH, PROFILE, BUYER } from "./samples";
 
 const usage = { inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 10, text: 10, reasoning: 0 } };
 const model = (text: string | Error) =>
@@ -26,7 +26,7 @@ describe("Clerk fallback parser", () => {
   it("reads a simple spoken invoice", () => {
     const r = parseCommandFallback("Invoice from Kaveri Packaging, 400 boxes at 38.5 rupees, 18 percent, CGST SGST");
     const a = r.actions.find((x) => x.type === "addInvoice");
-    expect(a && a.type === "addInvoice" && a.invoice).toMatchObject({ supplierName: "Kaveri Packaging", taxType: "CGST+SGST", items: [{ quantity: 400, unitPrice: 38.5, gstRate: 18 }] });
+    expect(a && a.type === "addInvoice" && a.invoice).toMatchObject({ supplierName: "Kaveri Packaging", taxType: "CGST+SGST", items: [{ quantity: 400, unitPrice: 38.5, taxRate: 18 }] });
     expect(r.reply).toMatch(/Kaveri/);
   });
   it("says so when it doesn't understand", () => expect(parseCommandFallback("what a nice day").actions).toEqual([]));
@@ -49,16 +49,16 @@ describe("Clerk agent", () => {
 
 describe("spoken invoice → document text", () => {
   it("writes text the Reader can read, with the tax split the user said", () => {
-    const txt = spokenToText({ supplierName: "Kaveri", supplierGstin: null, invoiceNumber: "K1", invoiceDate: "2026-12-20", placeOfSupply: "07-Delhi", items: [{ description: "boxes", quantity: 400, unitPrice: 38.5, gstRate: 18, hsn: null }], taxType: "CGST+SGST", bankAccount: null }, PROFILE);
+    const txt = spokenToText({ supplierName: "Kaveri", supplierTaxId: null, invoiceNumber: "K1", invoiceDate: "2026-12-20", placeOfSupply: "07-Delhi", items: [{ description: "boxes", quantity: 400, unitPrice: 38.5, taxRate: 18, itemCode: null }], taxType: "CGST+SGST", bankAccount: null }, BUYER);
     expect(txt).toContain("taxable 15400.00");
     expect(txt).toContain("CGST 1386.00 SGST 1386.00");
-    expect(txt).toContain(PROFILE.gstin!);
+    expect(txt).toContain(BUYER.taxId);
   });
 });
 
 describe("Drafter", () => {
   const inv = SAMPLE_TRUTH.s2;
-  const findings = checkInvoice("02", inv, { buyerGstin: PROFILE.gstin, today: "2026-12-25" });
+  const findings = checkInvoice("02", inv, { profile: PROFILE, today: "2026-12-25" });
   it("template quotes every problem and signs off", () => {
     const d = draftFallback(inv, findings, "Himanshu");
     expect(d.subject).toContain("DSU/1187");
@@ -78,7 +78,7 @@ describe("Hindi voice", () => {
     expect(a.type).toBe("addInvoice");
     if (a.type === "addInvoice") {
       expect(a.invoice.supplierName).toBe("Kaveri Paikejing");
-      expect(a.invoice.items[0]).toMatchObject({ quantity: 300, unitPrice: 64, gstRate: 18 });
+      expect(a.invoice.items[0]).toMatchObject({ quantity: 300, unitPrice: 64, taxRate: 18 });
     }
     expect(r.reply).toMatch(/मैंने समझा/);
   });

@@ -46,7 +46,7 @@ export function ReportView({ report, findings, extracted, confidence, x }: { rep
       <dl className="figures">
         <div>
           <dt>Input tax credit at risk</dt>
-          <dd className="risk">{inr(report.itcAtRisk)}</dd>
+          <dd className="risk">{inr(report.taxAtRisk)}</dd>
         </div>
         <div>
           <dt>Invoices</dt>
@@ -228,9 +228,9 @@ export function Extracted({ inv }: { inv: Invoice }) {
         <dt>Document</dt>
         <dd>{inv.documentType ?? "—"}</dd>
         <dt>Supplier GSTIN</dt>
-        <dd className="mono">{inv.supplier.gstin ?? "—"}</dd>
+        <dd className="mono">{inv.supplier.taxId ?? "—"}</dd>
         <dt>Buyer GSTIN</dt>
-        <dd className="mono">{inv.buyer.gstin ?? "—"}</dd>
+        <dd className="mono">{inv.buyer.taxId ?? "—"}</dd>
         <dt>Place of supply</dt>
         <dd>{inv.placeOfSupply ?? "—"}</dd>
         <dt>Bank account</dt>
@@ -254,10 +254,10 @@ export function Extracted({ inv }: { inv: Invoice }) {
             {inv.lines.map((l, i) => (
               <tr key={i}>
                 <td>{l.description}</td>
-                <td>{l.hsn}</td>
+                <td>{l.itemCode}</td>
                 <td>{l.quantity}</td>
                 <td>{inr(l.taxableValue)}</td>
-                <td>{l.gstRate != null ? `${l.gstRate}%` : "—"}</td>
+                <td>{l.taxRate != null ? `${l.taxRate}%` : "—"}</td>
                 <td>{inr(l.cgst)}</td>
                 <td>{inr(l.sgst)}</td>
                 <td>{inr(l.igst)}</td>

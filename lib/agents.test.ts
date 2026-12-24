@@ -2,20 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { applyCorrection, runAudit, statusOf } from "./agents";
 import { fakeModel } from "./mock-model";
-import { SAMPLES, PROFILE, DEMO_MEMORY, SAMPLE_TRUTH } from "./samples";
+import { SAMPLES, PROFILE, DEMO_MEMORY, SAMPLE_TRUTH, DEMO_POS, DEMO_RECEIPTS } from "./samples";
 import type { TraceEvent } from "./schema";
 
 const docs = (ids: string[]) => ids.map((id) => ({ id, name: SAMPLES.find((s) => s.id === id)!.file, text: `SAMPLE:${id}` }));
 
 async function run(ids: string[], model = fakeModel(), fallback = model, profile = PROFILE) {
   const events: TraceEvent[] = [];
-  const report = await runAudit({ invoices: docs(ids), profile, memory: DEMO_MEMORY, emit: (e) => events.push(e), today: "2026-12-25", sampleTruth: SAMPLE_TRUTH, models: { primary: model, fallback } });
+  const report = await runAudit({ invoices: docs(ids), profile, memory: DEMO_MEMORY, purchaseOrders: DEMO_POS, receipts: DEMO_RECEIPTS, emit: (e) => events.push(e), today: "2026-12-25", sampleTruth: SAMPLE_TRUTH, models: { primary: model, fallback } });
   const findings = events.flatMap((e) => (e.type === "finding" ? [e.finding] : []));
   return { report, events, findings };
 }
 
 describe("runAudit with a mock model", () => {
-  it("catches every planted problem across all nine samples", async () => {
+  it("catches every planted problem across all fifteen samples, in six countries", async () => {
     const { report, findings } = await run(SAMPLES.map((s) => s.id));
     for (const s of SAMPLES) {
       const codes = findings.filter((f) => f.invoice === s.file && f.severity !== "info").map((f) => f.code);
@@ -24,7 +24,7 @@ describe("runAudit with a mock model", () => {
     }
     expect(report.verdict).toBe("hold");
     expect(report.perInvoice.find((p) => p.invoice === "01-kaveri-clean.pdf")?.status).toBe("pass");
-    expect(report.itcAtRisk).toBeGreaterThan(0);
+    expect(report.taxAtRisk).toBeGreaterThan(0);
   });
 
   it("streams a trace with every agent", async () => {

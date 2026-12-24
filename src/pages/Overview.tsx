@@ -43,7 +43,7 @@ export function Overview() {
     );
 
   const latest = new Map<string, (typeof invoices)[number]>();
-  for (const r of invoices) latest.set(`${r.invoice.supplier.gstin}|${r.invoice.invoiceNumber}|${r.label}`, r);
+  for (const r of invoices) latest.set(`${r.invoice.supplier.taxId}|${r.invoice.invoiceNumber}|${r.label}`, r);
   const list = [...latest.values()];
   const dec = (id: string) => decisions.find((d) => d.key === id);
   const holds = list.filter((r) => r.status === "hold" && !dec(r.id));
