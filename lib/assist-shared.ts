@@ -1,0 +1,136 @@
+/* Client-safe parts of the Clerk and Drafter: schemas, the rule-based parser, templates. No AI imports. */
+import { z } from "zod";
+import type { Finding, Invoice } from "./schema.js";
+
+export const SpokenInvoiceSchema = z.object({
+  supplierName: z.string().nullable(),
+  supplierGstin: z.string().nullable(),
+  invoiceNumber: z.string().nullable(),
+  invoiceDate: z.string().nullable().describe("YYYY-MM-DD"),
+  placeOfSupply: z.string().nullable(),
+  items: z.array(z.object({ description: z.string(), quantity: z.number(), unitPrice: z.number(), gstRate: z.number().nullable(), hsn: z.string().nullable() })),
+  taxType: z.enum(["IGST", "CGST+SGST"]).nullable().describe("Only if the user says which tax was charged"),
+  bankAccount: z.string().nullable(),
+});
+export type SpokenInvoice = z.infer<typeof SpokenInvoiceSchema>;
+
+export const ActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("addInvoice"), invoice: SpokenInvoiceSchema }),
+  z.object({ type: z.literal("runAudit") }),
+  z.object({ type: z.literal("loadSamples") }),
+  z.object({ type: z.literal("clearInvoices") }),
+  z.object({ type: z.literal("setApprovalLimit"), value: z.number() }),
+  z.object({ type: z.literal("setGstin"), value: z.string() }),
+  z.object({ type: z.literal("decide"), supplier: z.string().describe("Supplier name or invoice number the user mentioned"), decision: z.enum(["pay", "query", "hold"]) }),
+  z.object({ type: z.literal("showOnly"), status: z.enum(["hold", "review", "pass", "all"]) }),
+]);
+export type Action = z.infer<typeof ActionSchema>;
+export const ClerkReplySchema = z.object({ actions: z.array(ActionSchema).max(5), reply: z.string().describe("One short sentence confirming what you understood, in the user's language") });
+export type ClerkReply = z.infer<typeof ClerkReplySchema> & { by: string };
+
+const NUM: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, fifteen: 15, eighteen: 18, twenty: 20, forty: 40, fifty: 50, hundred: 100, thousand: 1000, lakh: 100000, ek: 1, do: 2, teen: 3, char: 4, paanch: 5, das: 10, sau: 100, hazaar: 1000, hazar: 1000 };
+const num = (s: string) => {
+  const t = s.replace(/,/g, "").toLowerCase();
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(k|thousand|hazaar|hazar|lakh|lac)?/);
+  if (m) return Number(m[1]) * ({ k: 1000, thousand: 1000, hazaar: 1000, hazar: 1000, lakh: 100000, lac: 100000 }[m[2] ?? ""] ?? 1);
+  return NUM[t.trim()] ?? NaN;
+};
+
+/** Rule-based Clerk for when no model is available: handles commands and simple spoken invoices. */
+export function parseCommandFallback(text: string): ClerkReply {
+  const t = text.toLowerCase();
+  const actions: Action[] = [];
+  if (/\b(sample|demo|namoona)/.test(t)) actions.push({ type: "loadSamples" });
+  if (/\b(clear|remove all|hata do)/.test(t)) actions.push({ type: "clearInvoices" });
+  const lim = t.match(/(?:approval )?limit[^\d]*([\d,.]+\s*(?:k|thousand|hazaar|lakh)?)/);
+  if (lim) actions.push({ type: "setApprovalLimit", value: num(lim[1]) });
+  const gst = text.toUpperCase().match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
+  if (gst && /\b(my|mera|meri|our)\b/.test(t)) actions.push({ type: "setGstin", value: gst[1] });
+  const show = t.match(/\b(?:show|dikhao|only|sirf)\b.*\b(hold|review|pass|all)\b|\b(hold|review|pass)\b.*\b(?:show|dikhao)\b/);
+  if (show) actions.push({ type: "showOnly", status: (show[1] ?? show[2]) as "hold" | "review" | "pass" | "all" });
+  const dec = t.match(/\b(pay|approve|hold|query)\b\s+(?:the\s+)?([a-z][a-z ]{2,30}?)(?:\s+invoice|\s*$|[,.])/);
+  if (dec && !show && !/\baudit\b/.test(dec[2])) actions.push({ type: "decide", supplier: dec[2].trim(), decision: dec[1] === "approve" ? "pay" : (dec[1] as "pay" | "hold" | "query") });
+  // "invoice from X, 400 boxes at 38.5, 18 percent"
+  const from = text.match(/(?:invoice|bill)\s+(?:from|of|by)\s+([A-Za-z][A-Za-z &.]{2,40}?)(?:,|\s+for|\s+\d)/i);
+  const item = t.match(/(\d[\d,.]*)\s+([a-z][a-z -]{1,30}?)\s+(?:at|@|rate)\s*(?:rs\.?|rupees|₹)?\s*([\d,.]+)/);
+  if (from && item) {
+    const rate = t.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)/);
+    actions.push({
+      type: "addInvoice",
+      invoice: { supplierName: from[1].trim(), supplierGstin: gst && !/\b(my|mera)\b/.test(t) ? gst[1] : null, invoiceNumber: null, invoiceDate: null, placeOfSupply: null, items: [{ description: item[2].trim(), quantity: num(item[1]), unitPrice: num(item[3]), gstRate: rate ? Number(rate[1]) : null, hsn: null }], taxType: /\bigst\b/.test(t) ? "IGST" : /\bcgst|sgst\b/.test(t) ? "CGST+SGST" : null, bankAccount: null },
+    });
+  }
+  if (/\b(audit|check|jaanch|janch)\b/.test(t) && !actions.some((a) => a.type === "decide")) actions.push({ type: "runAudit" });
+  const reply = actions.length ? `I understood: ${actions.map(describeAction).join("; ")}.` : "Sorry, I didn't catch an action. Try “load samples” or “audit”.";
+  return { actions, reply, by: "rules" };
+}
+
+export function describeAction(a: Action): string {
+  switch (a.type) {
+    case "addInvoice":
+      return `add an invoice from ${a.invoice.supplierName ?? "an unnamed supplier"} (${a.invoice.items.length} item${a.invoice.items.length === 1 ? "" : "s"})`;
+    case "runAudit":
+      return "run the audit";
+    case "loadSamples":
+      return "load the sample invoices";
+    case "clearInvoices":
+      return "remove all invoices";
+    case "setApprovalLimit":
+      return `set your approval limit to ₹${a.value.toLocaleString("en-IN")}`;
+    case "setGstin":
+      return `set your GSTIN to ${a.value}`;
+    case "decide":
+      return `${a.decision} the ${a.supplier} invoice`;
+    case "showOnly":
+      return a.status === "all" ? "show all invoices" : `show only “${a.status}” invoices`;
+  }
+}
+
+/** Turn a spoken invoice into invoice text the Reader agent can read, like any other document. */
+export function spokenToText(s: SpokenInvoice, buyer: { name?: string; gstin?: string }): string {
+  const intra = s.taxType ? s.taxType === "CGST+SGST" : null;
+  const lines = s.items.map((it, i) => {
+    const taxable = Math.round(it.quantity * it.unitPrice * 100) / 100;
+    const tax = it.gstRate != null ? Math.round(taxable * it.gstRate) / 100 : null;
+    const split = tax == null || intra == null ? "" : intra ? ` CGST ${(tax / 2).toFixed(2)} SGST ${(tax / 2).toFixed(2)}` : ` IGST ${tax.toFixed(2)}`;
+    return `${i + 1}. ${it.description}${it.hsn ? ` HSN ${it.hsn}` : ""} — qty ${it.quantity} @ ${it.unitPrice} = taxable ${taxable.toFixed(2)}${it.gstRate != null ? `, GST ${it.gstRate}%` : ""}${split}`;
+  });
+  return [
+    "TAX INVOICE (entered by voice)",
+    `Supplier: ${s.supplierName ?? "not stated"}${s.supplierGstin ? `, GSTIN ${s.supplierGstin}` : ""}`,
+    `Invoice No: ${s.invoiceNumber ?? "not stated"}   Date: ${s.invoiceDate ?? "not stated"}`,
+    `Bill to: ${buyer.name ?? ""}${buyer.gstin ? `, GSTIN ${buyer.gstin}` : ""}`,
+    s.placeOfSupply ? `Place of supply: ${s.placeOfSupply}` : "",
+    ...lines,
+    s.bankAccount ? `Bank A/c: ${s.bankAccount}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export interface Draft {
+  subject: string;
+  body: string;
+  by: string;
+}
+
+export function draftFallback(inv: Invoice, findings: Finding[], from: string): Draft {
+  const issues = findings.filter((f) => f.severity !== "info");
+  const n = inv.invoiceNumber ?? "your recent invoice";
+  return {
+    subject: `Corrections needed: invoice ${n}`,
+    body: [
+      `Dear ${inv.supplier.name ?? "Sir/Madam"},`,
+      "",
+      `We checked invoice ${n}${inv.invoiceDate ? ` dated ${inv.invoiceDate}` : ""} for ₹${(inv.totals.grandTotal ?? 0).toLocaleString("en-IN")} and found the following:`,
+      ...issues.map((f, i) => `${i + 1}. ${f.title}. ${f.detail}`),
+      "",
+      "Please send a corrected tax invoice (or a credit note) so that we can process the payment and claim input tax credit.",
+      "",
+      "Regards,",
+      from,
+    ].join("\n"),
+    by: "template",
+  };
+}
+

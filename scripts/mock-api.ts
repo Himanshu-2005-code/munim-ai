@@ -3,6 +3,7 @@ import http from "node:http";
 import { runAudit } from "../lib/agents.js";
 import { fakeModel } from "../lib/mock-model.js";
 import { SAMPLE_TRUTH, SAMPLES } from "../lib/samples.js";
+import { draftFallback, parseCommandFallback } from "../lib/assist-shared.js";
 
 const port = Number(process.env.PORT ?? 4174);
 http
@@ -11,6 +12,10 @@ http
     let raw = "";
     for await (const c of req) raw += c;
     const body = JSON.parse(raw);
+    if (req.url?.startsWith("/api/assist")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify(body.task === "clerk" ? parseCommandFallback(body.text) : draftFallback(body.invoice, body.findings, body.from)));
+    }
     const invoices = body.invoices.map((d: { id: string; name: string }) => (SAMPLES.some((s) => s.id === d.id) ? { id: d.id, name: d.name, text: `SAMPLE:${d.id}` } : d));
     res.writeHead(200, { "content-type": "application/x-ndjson" });
     const emit = (e: unknown) => res.write(JSON.stringify(e) + "\n");

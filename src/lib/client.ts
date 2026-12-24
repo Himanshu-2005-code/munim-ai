@@ -1,5 +1,6 @@
 import type { AuditInput, BuyerProfile, Finding, Invoice, Report, TraceEvent, VendorMemory } from "../../lib/schema";
 import { DEMO_MEMORY, PROFILE, SAMPLES } from "../../lib/samples";
+import type { Decision } from "../components/Decide";
 
 export const MAX_BYTES = 3_800_000; // Vercel request bodies are capped at 4.5 MB
 
@@ -61,15 +62,17 @@ export interface Saved {
   profile: BuyerProfile;
   memory: VendorMemory[];
   demoMemory: boolean;
+  decisions: Decision[];
+  confirmedBanks: string[];
 }
 export function loadSaved(): Saved {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Saved;
+    if (raw) return { decisions: [], confirmedBanks: [], ...(JSON.parse(raw) as Partial<Saved>) } as Saved;
   } catch {
     /* ignore */
   }
-  return { profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), demoMemory: true };
+  return { profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), demoMemory: true, decisions: [], confirmedBanks: [] };
 }
 export function save(s: Saved) {
   try {

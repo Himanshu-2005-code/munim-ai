@@ -25,7 +25,11 @@ Checking this by hand is slow, and generic AI chatbots can't be trusted with the
 2. **The agent room** shows every agent working live: each step, retry, fallback and tool call, with inputs and outputs you can expand.
 3. **You get a stamped verdict** (HOLD / REVIEW / CLEAR), the input tax credit at risk in rupees, next steps, and a ledger of every invoice with its findings. Each finding says whether it was **verified by a rule** or is an **AI judgement**, shows *should be* vs *invoice shows*, and cites the rule (e.g. Rule 46, CGST Rules).
 4. **Munim remembers** each supplier's usual bank account and billing (in your browser), so the next audit can catch a changed account or an unusually large bill.
-5. **Export** the memo as Markdown or print it.
+5. **Talk to it.** Press the mic (Chrome/Edge, English or Hindi) or type: *"Invoice from Kaveri Packaging, 300 boxes at 64 rupees, 18 percent"*, *"load the samples and audit them"*, *"approval limit 50 thousand"*, *"sirf hold wale dikhao"*, *"hold Vista invoice"*. The **Clerk** agent turns it into proposed actions and reads its reply aloud. **Nothing happens until you confirm**, and a spoken invoice appears as editable fields first.
+6. **Decide, with confirmations.** Each invoice has *Approve to pay*, *Ask supplier to fix* and *Hold*. Paying an invoice Munim flagged needs a written reason (and, for a HOLD, an explicit "I understand the credit may be lost"). Every decision goes into a **decision log** you can export as CSV.
+7. **Supplier messages.** *Ask supplier to fix* has the **Drafter** agent write a polite correction request quoting each problem with expected and found values; you edit it and send it from your own email or WhatsApp.
+8. **Verify a changed bank account.** Munim keeps flagging it until you tick that you called the supplier on a number you already had; only then does it learn the new account.
+9. **Export** the memo as Markdown or print it.
 
 ## The agents
 
@@ -36,6 +40,8 @@ Checking this by hand is slow, and generic AI chatbots can't be trusted with the
 | **Checker** | code, no AI | 30+ deterministic GST rules: GSTIN format, state code, PAN and Luhn mod-36 check character; line maths; totals; CGST = SGST; IGST vs CGST + SGST from supplier state and place of supply; valid rates after GST 2.0; HSN/SAC format; invoice number rules; dates; e-invoice IRN; proforma vs tax invoice; duplicates; same-amount bills; one GSTIN under two names; split billing under your approval limit; vendor history. |
 | **Investigator** | AI, tool-using | Runs on invoices with errors. Tools: `rereadDocument`, `validateGstin`, `recomputeTax`, `vendorHistory`, `otherInvoicesInBatch`. It decides whether each error is **real or a misread**; misreads are corrected and the Checker runs again (self-correction). It may add up to 3 evidenced judgement concerns. |
 | **Reporter** | AI | Writes the plain-English memo. It is given the computed verdict and **cannot change it**. |
+| **Clerk** | AI | Turns speech or typed commands (English, Hindi, Hinglish) into proposed actions, for you to confirm. Falls back to a rule parser offline. |
+| **Drafter** | AI | Writes the supplier's correction request from the findings. Falls back to a template. |
 
 ```
 documents ─► Orchestrator ─► Reader ×N (vision → JSON, schema-checked)
@@ -60,6 +66,7 @@ documents ─► Orchestrator ─► Reader ×N (vision → JSON, schema-checked
 - **Graceful degradation.** If every model is down, the audit still finishes: rules run on the built-in samples' data and the memo is written from a template, and the trace says so.
 - **Verdict owned by code**, not by a model.
 - **Memory that can't be poisoned.** A changed supplier bank account is never learned automatically.
+- **Human in the loop.** The Clerk only proposes; you confirm. Paying a flagged invoice needs a reason, and every decision is logged with time and reason.
 - **Abuse limits.** 10 documents and 3.8 MB per audit, 12 audits per connection per 10 minutes.
 
 ## Accuracy
@@ -85,8 +92,8 @@ The 9 samples (fictional companies, every PDF stamped SAMPLE) contain 9 planted 
 ```bash
 npm install
 npm run dev                  # UI at http://localhost:5173
-npm test                     # 19 unit + pipeline tests (mock model: fallback, self-correction, all samples)
-npm run build && npm run e2e # 10 browser tests on desktop + phone, incl. accessibility (mock API)
+npm test                     # 28 unit + pipeline tests (mock model: fallback, self-correction, all samples, Clerk, Drafter)
+npm run build && npm run e2e # 20 browser tests on desktop + phone: audit, voice/commands, confirmations, decisions, bank check, accessibility
 npm run samples              # regenerate the sample PDFs
 ```
 
@@ -101,7 +108,9 @@ TypeScript · React 19 · Vite · Vercel Functions (streaming NDJSON) · Vercel 
 ## Project layout
 
 ```
-api/audit.ts        streaming endpoint (validation, limits)
+api/audit.ts        streaming audit endpoint (validation, limits)
+api/assist.ts       Clerk (commands) and Drafter (supplier messages)
+lib/assistant.ts    Clerk and Drafter agents; lib/assist-shared.ts rule parser and templates
 lib/agents.ts       Orchestrator, Reader, Investigator, Reporter, fallbacks, memory checks
 lib/gst.ts          Checker: deterministic GST rules
 lib/schema.ts       invoice schema and trace event types

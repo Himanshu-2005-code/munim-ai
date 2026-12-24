@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CaretDown, CheckCircle, Robot, ShieldCheck, Warning, XCircle, Info } from "@phosphor-icons/react";
 import type { Finding, Invoice, Report } from "../../lib/schema";
 import { inr } from "../lib/client";
+import { ConfirmBank, DecisionBar, decisionKey, type Decision, type DecisionKind } from "./Decide";
 
 const STATUS = {
   pass: { label: "Pass", Icon: CheckCircle },
@@ -19,7 +20,20 @@ export function VerdictStamp({ verdict }: { verdict: Report["verdict"] }) {
   );
 }
 
-export function ReportView({ report, findings, extracted, confidence }: { report: Report; findings: Finding[]; extracted: Record<string, Invoice>; confidence: Record<string, number> }) {
+export interface ReportExtras {
+  decisions: Record<string, Decision>;
+  onDecide: (d: Decision) => void;
+  from: string;
+  filter: "all" | "pass" | "review" | "hold";
+  setFilter: (f: "all" | "pass" | "review" | "hold") => void;
+  onConfirmBank: (inv: Invoice) => void;
+  bankConfirmed: (inv: Invoice) => boolean;
+  request: { invoice: string; kind: DecisionKind } | null;
+  clearRequest: () => void;
+}
+
+export function ReportView({ report, findings, extracted, confidence, x }: { report: Report; findings: Finding[]; extracted: Record<string, Invoice>; confidence: Record<string, number>; x: ReportExtras }) {
+  const decided = report.perInvoice.filter((p) => x.decisions[decisionKey(p.invoice, extracted[p.invoice])]).length;
   return (
     <section className="report" aria-labelledby="report-h">
       <div className="report-head">
@@ -64,21 +78,42 @@ export function ReportView({ report, findings, extracted, confidence }: { report
           </ol>
         </div>
       )}
-      <h3>Invoice by invoice</h3>
+      <div className="ledger-head">
+        <h3>Invoice by invoice</h3>
+        <span className="decided-count">
+          {decided} of {report.perInvoice.length} decided
+        </span>
+        <div className="filters" role="group" aria-label="Show invoices">
+          {(["all", "hold", "review", "pass"] as const).map((f) => (
+            <button key={f} className={`chip ${x.filter === f ? "on" : ""}`} aria-pressed={x.filter === f} onClick={() => x.setFilter(f)}>
+              {f === "all" ? "All" : STATUS[f].label}
+            </button>
+          ))}
+        </div>
+      </div>
       <ul className="ledger">
-        {report.perInvoice.map((p) => (
-          <InvoiceRow key={p.invoice} p={p} inv={extracted[p.invoice]} findings={findings.filter((f) => f.invoice === p.invoice)} confidence={confidence[p.invoice]} />
-        ))}
+        {report.perInvoice
+          .filter((p) => x.filter === "all" || p.status === x.filter)
+          .map((p) => (
+            <InvoiceRow key={p.invoice} p={p} inv={extracted[p.invoice]} findings={findings.filter((f) => f.invoice === p.invoice)} confidence={confidence[p.invoice]} x={x} />
+          ))}
       </ul>
     </section>
   );
 }
 
-function InvoiceRow({ p, inv, findings, confidence }: { p: Report["perInvoice"][number]; inv?: Invoice; findings: Finding[]; confidence?: number }) {
+function InvoiceRow({ p, inv, findings, confidence, x }: { p: Report["perInvoice"][number]; inv?: Invoice; findings: Finding[]; confidence?: number; x: ReportExtras }) {
+  const current = x.decisions[decisionKey(p.invoice, inv)];
   const [open, setOpen] = useState(p.status !== "pass");
+  useEffect(() => {
+    // A voice decision opens the row so its confirmation is visible.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (x.request?.invoice === p.invoice) setOpen(true);
+  }, [x.request, p.invoice]);
   const [showData, setShowData] = useState(false);
   const S = STATUS[p.status];
-  const shown = groupFindings(findings.filter((f) => f.severity !== "info"));
+  const bankOk = inv ? x.bankConfirmed(inv) : false;
+  const shown = groupFindings(findings.filter((f) => f.severity !== "info" && !(bankOk && f.code === "bank-changed")));
   const notes = findings.filter((f) => f.severity === "info");
   return (
     <li className={`row st-${p.status}`}>
@@ -92,7 +127,10 @@ function InvoiceRow({ p, inv, findings, confidence }: { p: Report["perInvoice"][
             {inv?.invoiceNumber ?? "—"} · {inv?.invoiceDate ?? "—"}
           </span>
         </span>
-        <span className="amt">{inr(inv?.totals.grandTotal)}</span>
+        <span className="amt">
+          {inr(inv?.totals.grandTotal)}
+          {current && <small className={`dtag d-${current.decision}`}>{current.decision === "pay" ? "Approved" : current.decision === "query" ? "Queried" : "Held"}</small>}
+        </span>
         <CaretDown size={16} weight="bold" className={open ? "rot" : ""} aria-hidden="true" />
       </button>
       {open && (
@@ -101,9 +139,11 @@ function InvoiceRow({ p, inv, findings, confidence }: { p: Report["perInvoice"][
           {shown.length === 0 && <p className="ok-note">No problems found by the rules or the agents.</p>}
           <ul className="findings">
             {shown.map((f, i) => (
-              <FindingItem key={i} f={f} />
+              <FindingItem key={i} f={f} extra={f.code === "bank-changed" && inv ? <ConfirmBank inv={inv} onConfirm={() => x.onConfirmBank(inv)} /> : null} />
             ))}
           </ul>
+          {bankOk && <p className="ok-note">You verified the new bank account; Munim has saved it.</p>}
+          <DecisionBar label={p.invoice} inv={inv} status={p.status} findings={findings} current={current} from={x.from} onDecide={x.onDecide} openRequest={x.request?.invoice === p.invoice ? x.request.kind : null} clearRequest={x.clearRequest} />
           {notes.length > 0 && (
             <ul className="notes">
               {notes.map((f, i) => (
@@ -150,7 +190,7 @@ export function groupFindings(list: Finding[]): Finding[] {
   return out;
 }
 
-function FindingItem({ f }: { f: Finding }) {
+function FindingItem({ f, extra }: { f: Finding; extra?: React.ReactNode }) {
   return (
     <li className={`finding sev-${f.severity}`}>
       <div className="f-top">
@@ -176,6 +216,7 @@ function FindingItem({ f }: { f: Finding }) {
         </p>
       )}
       {f.ref && <p className="ref">{f.ref}</p>}
+      {extra}
     </li>
   );
 }
