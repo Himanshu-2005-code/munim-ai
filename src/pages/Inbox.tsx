@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { CaretDown, DotsThree, Funnel, SortAscending, ArrowLeft, ArrowRight, CheckCircle, ChatCircleText, HandPalm, FilePdf, Eye, MagnifyingGlass, Microphone, Tray } from "@phosphor-icons/react";
-import { decide, navigate, setRequest, useStore, confirmBank, bankKey, type InvoiceRecord, type Status } from "../store";
+import { useSender, decide, navigate, setRequest, useStore, confirmBank, bankKey, type InvoiceRecord, type Status } from "../store";
 import { inr } from "../lib/client";
 import { Menu } from "../ui/Menu";
 import { DecisionBar, ConfirmBank, type DecisionKind } from "../components/Decide";
@@ -205,13 +205,13 @@ function Empty() {
   );
 }
 
-/** Split view: the document on the left, Munim's findings and your decision on the right. */
+/** Split view: the document on the left, Parakh's findings and your decision on the right. */
 export function InvoiceDetail({ id }: { id: string }) {
   const invoices = useStore((s) => s.invoices);
   const decisions = useStore((s) => s.decisions);
   const request = useStore((s) => s.request);
   const confirmed = useStore((s) => s.confirmedBanks);
-  const profile = useStore((s) => s.profile);
+  const sender = useSender();
   const [tab, setTab] = useState<"findings" | "data">("findings");
   const idx = invoices.findIndex((r) => r.id === id);
   const r: InvoiceRecord | undefined = invoices[idx];
@@ -276,7 +276,7 @@ export function InvoiceDetail({ id }: { id: string }) {
             status={r.status}
             findings={r.findings}
             current={decisions.find((d) => d.key === r.id)}
-            from={profile.name ?? "Accounts team"}
+            from={sender}
             onDecide={decide}
             openRequest={request?.id === r.id ? request.kind : null}
             clearRequest={() => setRequest(null)}
@@ -298,7 +298,7 @@ export function InvoiceDetail({ id }: { id: string }) {
                     <FindingItem key={i} f={f} extra={f.code === "bank-changed" ? <ConfirmBank inv={r.invoice} onConfirm={() => confirmBank(r.invoice)} /> : null} />
                   ))}
                 </ul>
-                {bankOk && <p className="ok-note">You verified the new bank account; Munim has saved it.</p>}
+                {bankOk && <p className="ok-note">You verified the new bank account; Parakh has saved it.</p>}
                 {notes.length > 0 && (
                   <ul className="notes">
                     {notes.map((f, i) => (

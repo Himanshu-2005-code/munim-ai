@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, Brain, ArrowsClockwise, ShieldCheck, Warning, Storefront, SealCheck } from "@phosphor-icons/react";
-import { addFiles, addSamples, decide, forgetMemory, navigate, removeDoc, resetDemo, runAudit, setProfile, setRequest, stopAudit, useStore, bankKey } from "../store";
+import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, ShieldCheck, Warning, Storefront, SealCheck } from "@phosphor-icons/react";
+import { useSender, addFiles, addSamples, decide, navigate, removeDoc, runAudit, setRequest, stopAudit, useStore, bankKey } from "../store";
 import { SAMPLES } from "../../lib/samples";
 import { validateGstin } from "../../lib/gst";
 import { inr, reportMarkdown, saveFile } from "../lib/client";
@@ -144,7 +144,7 @@ export function AuditRoom() {
 export function Approvals() {
   const invoices = useStore((s) => s.invoices);
   const decisions = useStore((s) => s.decisions);
-  const profile = useStore((s) => s.profile);
+  const sender = useSender();
   const request = useStore((s) => s.request);
   const open = invoices.filter((r) => r.status !== "pass" && !decisions.some((d) => d.key === r.id)).sort((a, b) => (a.status === b.status ? 0 : a.status === "hold" ? -1 : 1));
   const ready = invoices.filter((r) => r.status === "pass" && !decisions.some((d) => d.key === r.id));
@@ -153,7 +153,7 @@ export function Approvals() {
       <div className="page-head">
         <div>
           <h1>Approvals</h1>
-          <p className="sub">Exceptions first. Paying anything Munim flagged needs a reason, and every decision is logged.</p>
+          <p className="sub">Exceptions first. Paying anything Parakh flagged needs a reason, and every decision is logged.</p>
         </div>
       </div>
       {!invoices.length ? (
@@ -193,7 +193,7 @@ export function Approvals() {
                       </li>
                     ))}
                   </ul>
-                  <DecisionBar id={r.id} label={r.label} inv={r.invoice} status={r.status} findings={r.findings} current={undefined} from={profile.name ?? "Accounts team"} onDecide={decide} openRequest={request?.id === r.id ? request.kind : null} clearRequest={() => setRequest(null)} />
+                  <DecisionBar id={r.id} label={r.label} inv={r.invoice} status={r.status} findings={r.findings} current={undefined} from={sender} onDecide={decide} openRequest={request?.id === r.id ? request.kind : null} clearRequest={() => setRequest(null)} />
                 </article>
               );
             })}
@@ -214,7 +214,7 @@ export function Approvals() {
                       <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
                     </header>
                     <p className="sub">{r.invoice.invoiceNumber} · no problems found</p>
-                    <DecisionBar id={r.id} label={r.label} inv={r.invoice} status="pass" findings={r.findings} current={undefined} from={profile.name ?? "Accounts team"} onDecide={decide} />
+                    <DecisionBar id={r.id} label={r.label} inv={r.invoice} status="pass" findings={r.findings} current={undefined} from={sender} onDecide={decide} />
                   </article>
                 ))}
               </div>
@@ -235,14 +235,14 @@ export function Suppliers() {
       <div className="page-head">
         <div>
           <h1>Suppliers</h1>
-          <p className="sub">What Munim remembers about each supplier. Used to catch changed bank accounts and unusual bills.</p>
+          <p className="sub">What Parakh remembers about each supplier. Used to catch changed bank accounts and unusual bills.</p>
         </div>
       </div>
       {!memory.length ? (
         <div className="empty-state">
           <Storefront size={48} weight="duotone" aria-hidden="true" />
           <h2>No suppliers yet</h2>
-          <p>Munim learns suppliers from your audits.</p>
+          <p>Parakh learns suppliers from your audits.</p>
         </div>
       ) : (
         <div className="table-card" tabIndex={0} role="region" aria-label="Table">
@@ -409,7 +409,7 @@ export function Reports() {
       <section className="panel">
         <div className="panel-head">
           <h2>Decision log</h2>
-          <button className="ghost small" disabled={!decisions.length} onClick={() => saveFile("munim-decisions.csv", decisionsCsv(decisions), "text/csv")}>
+          <button className="ghost small" disabled={!decisions.length} onClick={() => saveFile("parakh-decisions.csv", decisionsCsv(decisions), "text/csv")}>
             <DownloadSimple size={16} aria-hidden="true" /> Export CSV
           </button>
         </div>
@@ -424,7 +424,7 @@ export function Reports() {
                   <th>Supplier</th>
                   <th>Invoice</th>
                   <th className="num">Amount</th>
-                  <th>Munim said</th>
+                  <th>Parakh said</th>
                   <th>Decision</th>
                   <th>Reason</th>
                 </tr>
@@ -478,7 +478,7 @@ export function ReportDetail({ id }: { id: string }) {
         <span className="spacer" />
         <button
           className="ghost small"
-          onClick={() => saveFile(`munim-audit-${id}.md`, md(), "text/markdown")}
+          onClick={() => saveFile(`parakh-audit-${id}.md`, md(), "text/markdown")}
         >
           <DownloadSimple size={16} aria-hidden="true" /> Download memo
         </button>
@@ -540,64 +540,6 @@ export function ReportDetail({ id }: { id: string }) {
         </ul>
         <p className="muted small">Model: {audit.model}</p>
       </article>
-    </div>
-  );
-}
-
-/* ---------------- Settings ---------------- */
-export function Settings() {
-  const profile = useStore((s) => s.profile);
-  const memory = useStore((s) => s.memory);
-  const audits = useStore((s) => s.audits);
-  const g = profile.gstin ? validateGstin(profile.gstin) : null;
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h1>Settings</h1>
-          <p className="sub">Your business, approval rules and what Munim remembers.</p>
-        </div>
-      </div>
-      <div className="grid2">
-        <section className="panel form">
-          <h2>Business</h2>
-          <label>
-            Business name
-            <input value={profile.name ?? ""} onChange={(e) => setProfile({ name: e.target.value })} />
-          </label>
-          <label>
-            Your GSTIN
-            <input className="mono" value={profile.gstin ?? ""} onChange={(e) => setProfile({ gstin: e.target.value.toUpperCase().trim() })} />
-            {g && <small className={g.valid ? "okc" : "badc"}>{g.valid ? `Valid · ${g.state} · ${g.entity}` : g.problems[0]}</small>}
-          </label>
-          <label>
-            Approval limit (₹)
-            <input type="number" value={profile.approvalLimit ?? ""} onChange={(e) => setProfile({ approvalLimit: Number(e.target.value) || undefined })} />
-            <small>Bills split to stay just under this are flagged.</small>
-          </label>
-        </section>
-        <section className="panel">
-          <h2>
-            <Brain size={20} weight="duotone" aria-hidden="true" /> Memory and data
-          </h2>
-          <p>
-            Munim remembers <b>{memory.length}</b> supplier{memory.length === 1 ? "" : "s"}. Everything is stored only in this browser. A changed bank account is never learned without your confirmation.
-          </p>
-          <div className="btn-row">
-            <button className="ghost" onClick={() => navigate("/suppliers")}>
-              <Storefront size={16} aria-hidden="true" /> View suppliers
-            </button>
-            <button className="ghost" onClick={forgetMemory}>
-              <Trash size={16} aria-hidden="true" /> Forget suppliers
-            </button>
-            <button className="ghost danger" onClick={resetDemo}>
-              <ArrowsClockwise size={16} aria-hidden="true" /> Reset to demo
-            </button>
-          </div>
-          <h2>AI models</h2>
-          <p className="muted">{audits.at(-1)?.model ?? "Shown after the first audit."}</p>
-        </section>
-      </div>
     </div>
   );
 }

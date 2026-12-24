@@ -59,7 +59,7 @@ test("reports: memo download and print view", async ({ page }) => {
   await expect(page.locator(".memo h1")).toBeVisible();
   const dl = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download memo" }).click();
-  expect((await dl).suggestedFilename()).toMatch(/munim-audit-.*\.md/);
+  expect((await dl).suggestedFilename()).toMatch(/parakh-audit-.*\.md/);
 });
 
 test("command palette jumps to pages and invoices", async ({ page }) => {
@@ -80,6 +80,14 @@ test("no serious accessibility problems", async ({ page }) => {
     const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).exclude(".doc-view").analyze();
     expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${path} ${v.id} ${v.nodes[0]?.target}`)).toEqual([]);
   }
+  await page.goto("/#/settings");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  for (const path of ["/#/settings", "/", "/#/inbox", "/#/approvals", "/#/audit"]) {
+    await page.goto(path);
+    await page.waitForTimeout(500);
+    const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).exclude(".doc-view").analyze();
+    expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `dark ${path} ${v.id} ${v.nodes.map((n) => n.target).join(" | ")}`)).toEqual([]);
+  }
 });
 
 test("phone layout has no sideways scroll on any page", async ({ page }) => {
@@ -90,4 +98,24 @@ test("phone layout has no sideways scroll on any page", async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, path).toBeLessThanOrEqual(1);
   }
+});
+
+test("settings change the look and the audit rules", async ({ page }) => {
+  await page.goto("/#/settings");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("radio", { name: "Large" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-text", "large");
+  await page.getByRole("switch", { name: /Duplicate invoices/ }).uncheck();
+  await page.getByRole("radio", { name: "₹109,830" }).click();
+  const dl = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  expect((await dl).suggestedFilename()).toMatch(/parakh-backup-.*\.json/);
+  await runDemo(page);
+  await page.goto("/#/inbox");
+  await expect(page.locator(".itable")).toContainText("₹109,830");
+  await page.locator(".itable tbody tr", { hasText: "KPI/26-27/0418" }).last().click();
+  await expect(page.getByText("Duplicate invoice")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });

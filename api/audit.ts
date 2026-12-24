@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { OPTIONAL_CHECKS } from "../lib/schema.js";
+
+const OPTIONAL_CODES = OPTIONAL_CHECKS.flatMap((c) => c.codes) as [string, ...string[]];
 import { MODELS, runAudit } from "../lib/agents.js";
 import { SAMPLE_TRUTH } from "../lib/samples.js";
 import type { TraceEvent } from "../lib/schema.js";
@@ -18,7 +21,15 @@ const Body = z.object({
     )
     .min(1)
     .max(10),
-  profile: z.object({ name: z.string().max(120).optional(), gstin: z.string().max(20).optional(), approvalLimit: z.number().positive().max(1e10).optional() }),
+  profile: z.object({
+    name: z.string().max(120).optional(),
+    gstin: z.string().max(20).optional(),
+    approvalLimit: z.number().positive().max(1e10).optional(),
+    irn: z.enum(["info", "warning", "error"]).optional(),
+    unusualMultiple: z.number().min(1.5).max(20).optional(),
+    skipChecks: z.array(z.enum(OPTIONAL_CODES)).max(20).optional(),
+    investigate: z.boolean().optional(),
+  }),
   memory: z
     .array(z.object({ gstin: z.string().max(20), name: z.string().max(160), bankAccount: z.string().max(40).nullable().optional(), invoices: z.number(), totalBilled: z.number(), lastInvoiceNumber: z.string().max(40).nullable().optional(), lastSeen: z.string().max(20).optional() }))
     .max(500),

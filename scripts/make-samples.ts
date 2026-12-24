@@ -11,7 +11,7 @@ const inr = (n: number | null | undefined) => (n == null ? "" : n.toLocaleString
 
 for (const s of SAMPLES) {
   const inv = s.invoice;
-  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: `SAMPLE ${inv.invoiceNumber}`, Author: "Munim AI samples (fictional)" } });
+  const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: `SAMPLE ${inv.invoiceNumber}`, Author: "Parakh samples (fictional)" } });
   doc.pipe(fs.createWriteStream(path.join(out, s.file)));
   const W = doc.page.width - 80;
 
@@ -83,7 +83,7 @@ for (const s of SAMPLES) {
     doc.fillColor("#111");
     y += 14;
   }
-  doc.font("Helvetica").fontSize(8).fillColor("#555").text("This is a computer-generated invoice. SAMPLE DOCUMENT: all names, GSTINs and account numbers are fictional and for testing Munim AI only.", 40, 760, { width: W, align: "center" });
+  doc.font("Helvetica").fontSize(8).fillColor("#555").text("This is a computer-generated invoice. SAMPLE DOCUMENT: all names, GSTINs and account numbers are fictional and for testing Parakh only.", 40, 760, { width: W, align: "center" });
   doc.end();
 }
 console.log(`Wrote ${SAMPLES.length} sample invoices to ${out}`);

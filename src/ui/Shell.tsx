@@ -72,10 +72,10 @@ export function Shell({ path, children }: { path: string; children: React.ReactN
       <aside className="side" aria-label="Main navigation">
         <div className="side-brand">
           <span className="seal" aria-hidden="true">
-            मु
+            प
           </span>
           <span>
-            <b>Munim AI</b>
+            <b>Parakh</b>
             <small>GST audit agents</small>
           </span>
           <button className="icon only-mobile" onClick={() => setDrawer(false)} aria-label="Close menu">
@@ -119,7 +119,7 @@ export function Shell({ path, children }: { path: string; children: React.ReactN
             <kbd>Ctrl K</kbd>
           </button>
           <div className="top-actions">
-            <button className={`icon-pill ${voice ? "on" : ""}`} onClick={() => setVoice((v) => !v)} aria-label="Talk to Munim" aria-expanded={voice}>
+            <button className={`icon-pill ${voice ? "on" : ""}`} onClick={() => setVoice((v) => !v)} aria-label="Talk to Parakh" aria-expanded={voice}>
               <Microphone size={20} weight="fill" aria-hidden="true" />
             </button>
             <Notifications />
@@ -248,7 +248,7 @@ function Palette({ onClose, openVoice, openUpload }: { onClose: () => void; open
       { group: "Actions", label: "Load 9 sample invoices", run: () => addSamples().then(() => navigate("/audit")) },
       { group: "Actions", label: "Run audit", run: () => runAudit() },
       { group: "Actions", label: "Upload invoices", run: openUpload },
-      { group: "Actions", label: "Talk to Munim (voice)", run: openVoice },
+      { group: "Actions", label: "Talk to Parakh (voice)", run: openVoice },
       { group: "Actions", label: "Show invoices on hold", run: () => navigate("/inbox?status=hold") },
       ...[...invoices].reverse().map((r) => ({ group: "Invoices", label: `${r.invoice.supplier.name ?? r.label} · ${r.invoice.invoiceNumber ?? ""}`, sub: r.status.toUpperCase(), run: () => navigate(`/inbox/${encodeURIComponent(r.id)}`) })),
       ...memory.map((m) => ({ group: "Suppliers", label: m.name, sub: m.gstin, run: () => navigate(`/suppliers/${m.gstin}`) })),

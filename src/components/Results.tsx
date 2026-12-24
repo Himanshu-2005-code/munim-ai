@@ -15,7 +15,7 @@ export function VerdictStamp({ verdict }: { verdict: Report["verdict"] }) {
   return (
     <div className={`vstamp v-${verdict}`} aria-label={`Verdict: ${word}`}>
       <span>{word}</span>
-      <small>Munim AI · audited</small>
+      <small>Parakh · audited</small>
     </div>
   );
 }
@@ -142,7 +142,7 @@ function InvoiceRow({ p, inv, findings, confidence, x }: { p: Report["perInvoice
               <FindingItem key={i} f={f} extra={f.code === "bank-changed" && inv ? <ConfirmBank inv={inv} onConfirm={() => x.onConfirmBank(inv)} /> : null} />
             ))}
           </ul>
-          {bankOk && <p className="ok-note">You verified the new bank account; Munim has saved it.</p>}
+          {bankOk && <p className="ok-note">You verified the new bank account; Parakh has saved it.</p>}
           <DecisionBar label={p.invoice} inv={inv} status={p.status} findings={findings} current={current} from={x.from} onDecide={x.onDecide} openRequest={x.request?.invoice === p.invoice ? x.request.kind : null} clearRequest={x.clearRequest} />
           {notes.length > 0 && (
             <ul className="notes">

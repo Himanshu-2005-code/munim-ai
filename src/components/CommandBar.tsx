@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getState } from "../store";
 import { Microphone, MicrophoneSlash, PaperPlaneRight, Check, X, SpeakerHigh, SpeakerSlash, Sparkle } from "@phosphor-icons/react";
 import { describeAction, parseCommandFallback, type Action, type ClerkReply } from "../../lib/assist-shared";
 import { say, useSpeech } from "../lib/voice";
@@ -21,15 +22,15 @@ async function askClerk(text: string): Promise<ClerkReply> {
 }
 
 /**
- * Speak or type to Munim. The Clerk agent proposes actions; nothing happens until you confirm.
+ * Speak or type to Parakh. The Clerk agent proposes actions; nothing happens until you confirm.
  * Spoken invoices are shown as editable fields before they join the batch.
  */
 export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => void; busy: boolean }) {
-  const [lang, setLang] = useState<"en-IN" | "hi-IN">("en-IN");
+  const [lang, setLang] = useState<"en-IN" | "hi-IN">(() => getState().prefs.voiceLang);
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState(false);
   const [proposal, setProposal] = useState<{ said: string; reply: ClerkReply; keep: boolean[] } | null>(null);
-  const [voiceOn, setVoiceOn] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(() => getState().prefs.speakReplies);
 
   async function submit(said: string) {
     if (!said.trim()) return;
@@ -59,7 +60,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
   }
 
   return (
-    <section className="command" aria-label="Talk to Munim">
+    <section className="command" aria-label="Talk to Parakh">
       <div className="cmd-row">
         {speech.supported && (
           <button
@@ -112,7 +113,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
         </div>
       )}
       {proposal && (
-        <div className="proposal" role="dialog" aria-label="Confirm what Munim understood">
+        <div className="proposal" role="dialog" aria-label="Confirm what Parakh understood">
           <p className="heard">
             You said: <q>{proposal.said}</q>
           </p>

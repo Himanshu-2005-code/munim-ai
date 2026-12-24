@@ -1,5 +1,5 @@
 /*
-  Munim's agent team.
+  Parakh's agent team.
 
   Orchestrator  plans the run, limits concurrency, applies guardrails and owns the final verdict.
   Reader        a vision model that turns each PDF / photo into a strict JSON invoice (schema-validated).
@@ -19,7 +19,7 @@ import { checkBatch, checkInvoice, computeTax, validateGstin } from "./gst.js";
 import { InvoiceSchema, type AgentName, type AuditInput, type BuyerProfile, type Finding, type Invoice, type Report, type TraceEvent, type VendorMemory } from "./schema.js";
 
 /**
- * Models. With a Google AI Studio key (GOOGLE_GENERATIVE_AI_API_KEY) Munim calls Gemini directly;
+ * Models. With a Google AI Studio key (GOOGLE_GENERATIVE_AI_API_KEY) Parakh calls Gemini directly;
  * otherwise it goes through the Vercel AI Gateway. Primary and backup have separate rate limits,
  * so the backup keeps the run going when the primary is throttled.
  */
@@ -152,14 +152,14 @@ async function readInvoice(inv: AuditInput, opts: RunOptions, usage: Usage): Pro
   }
 }
 
-/** Findings from comparing an invoice with what Munim remembers about the vendor. */
-export function checkMemory(label: string, inv: Invoice, memory: VendorMemory[]): Finding[] {
+/** Findings from comparing an invoice with what Parakh remembers about the vendor. */
+export function checkMemory(label: string, inv: Invoice, memory: VendorMemory[], multiple = 3): Finding[] {
   const g = inv.supplier.gstin?.toUpperCase().replace(/\s/g, "");
   if (!g) return [];
   const v = memory.find((m) => m.gstin === g);
   const out: Finding[] = [];
   if (!v) {
-    out.push({ invoice: label, source: "rule", code: "new-vendor", severity: "info", title: "First invoice from this supplier", detail: `Munim hasn't seen GSTIN ${g} before. Verify it on the GST portal before the first payment.` });
+    out.push({ invoice: label, source: "rule", code: "new-vendor", severity: "info", title: "First invoice from this supplier", detail: `Parakh hasn't seen GSTIN ${g} before. Verify it on the GST portal before the first payment.` });
     return out;
   }
   const norm = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").slice(-4);
@@ -168,7 +168,7 @@ export function checkMemory(label: string, inv: Invoice, memory: VendorMemory[])
   if (inv.supplier.name && v.name && inv.supplier.name.trim().toLowerCase() !== v.name.trim().toLowerCase())
     out.push({ invoice: label, source: "rule", code: "vendor-renamed", severity: "warning", title: "Supplier name differs from earlier invoices", detail: `This GSTIN was “${v.name}” before; now it is “${inv.supplier.name}”.` });
   const avg = v.invoices ? v.totalBilled / v.invoices : 0;
-  if (avg > 0 && (inv.totals.grandTotal ?? 0) > avg * 3)
+  if (avg > 0 && (inv.totals.grandTotal ?? 0) > avg * multiple)
     out.push({ invoice: label, source: "rule", code: "unusual-amount", severity: "warning", title: "Much larger than usual for this supplier", detail: `About ${Math.round((inv.totals.grandTotal ?? 0) / avg)}× this supplier's average invoice.` });
   return out;
 }
@@ -216,7 +216,7 @@ async function investigate(inv: AuditInput, data: Invoice, findings: Finding[], 
       execute: traced("recomputeTax", () => computeTax(data)),
     }),
     vendorHistory: tool({
-      description: "What Munim remembers about a supplier GSTIN from earlier audits.",
+      description: "What Parakh remembers about a supplier GSTIN from earlier audits.",
       inputSchema: z.object({ gstin: z.string() }),
       execute: traced("vendorHistory", ({ gstin }: { gstin: string }) => opts.memory.find((m) => m.gstin === gstin.toUpperCase()) ?? { known: false }),
     }),
@@ -307,8 +307,12 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
   // 2. Checker (deterministic).
   const runChecks = () => {
     const per = new Map<string, Finding[]>();
-    for (const e of extracted) per.set(e.label, [...checkInvoice(e.label, e.inv, { buyerGstin: opts.profile.gstin, today: opts.today }), ...checkMemory(e.label, e.inv, opts.memory)]);
-    for (const f of checkBatch(extracted.map((e) => ({ label: e.label, inv: e.inv })), { approvalLimit: opts.profile.approvalLimit })) per.get(f.invoice)?.push(f);
+    const p = opts.profile;
+    for (const e of extracted) per.set(e.label, [...checkInvoice(e.label, e.inv, { buyerGstin: p.gstin, today: opts.today }), ...checkMemory(e.label, e.inv, opts.memory, p.unusualMultiple ?? 3)]);
+    for (const f of checkBatch(extracted.map((e) => ({ label: e.label, inv: e.inv })), { approvalLimit: p.approvalLimit })) per.get(f.invoice)?.push(f);
+    // Business settings: switched-off checks, and how strict to be about a missing IRN.
+    const skip = new Set(p.skipChecks ?? []);
+    for (const [k, list] of per) per.set(k, list.filter((f) => !skip.has(f.code)).map((f) => (f.code === "no-irn" && p.irn ? { ...f, severity: p.irn } : f)));
     return per;
   };
   const tc = now();
@@ -319,7 +323,7 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
   opts.emit({ type: "agent", agent: "Checker", status: "done", message: `${count} finding${count === 1 ? "" : "s"} across ${extracted.length} invoice${extracted.length === 1 ? "" : "s"}`, at: now(), ms: now() - tc });
 
   // 3. Investigator on invoices with error-level findings (max 4 to bound cost and time).
-  const flagged = extracted.filter((e) => per.get(e.label)!.some((f) => f.severity === "error" && f.code !== "duplicate")).slice(0, 4);
+  const flagged = opts.profile.investigate === false ? [] : extracted.filter((e) => per.get(e.label)!.some((f) => f.severity === "error" && f.code !== "duplicate" && f.code !== "no-irn")).slice(0, 4);
   const extras: Finding[] = [];
   let corrected = false;
   await Promise.all(
@@ -372,7 +376,7 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
     const holds = perInvoice.filter((p) => p.status === "hold").length;
     text = {
       headline: verdict === "clear" ? "All invoices passed." : `${holds} invoice${holds === 1 ? "" : "s"} should be held before payment.`,
-      summary: `Munim checked ${perInvoice.length} invoice${perInvoice.length === 1 ? "" : "s"}.`,
+      summary: `Parakh checked ${perInvoice.length} invoice${perInvoice.length === 1 ? "" : "s"}.`,
       reasons: perInvoice.map((p) => ({ invoice: p.invoice, reason: per.get(p.invoice)?.find((f) => f.severity !== "info")?.title ?? (p.reason || "No problems found.") })),
       actions: [...new Set([...per.values()].flat().filter((f) => f.severity === "error").map((f) => f.title))].slice(0, 5),
     };

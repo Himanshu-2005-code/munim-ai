@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { BuyerProfile, Finding, Invoice, Report, TraceEvent, VendorMemory } from "../lib/schema";
 import { DEMO_MEMORY, PROFILE, SAMPLES } from "../lib/samples";
 import { spokenToText, type Action } from "../lib/assist-shared";
-import { fileToDoc, learn, loadSamples, streamAudit, inr, type Doc } from "./lib/client";
+import { fileToDoc, learn, loadSamples, streamAudit, inr, setNumberStyle, type Doc } from "./lib/client";
 import type { Decision, DecisionKind } from "./components/Decide";
 
 export type Status = "pass" | "review" | "hold";
@@ -43,7 +43,22 @@ export interface Activity {
   to?: string;
 }
 
+/** How the app looks and behaves on this device. Not sent to the server. */
+export interface Prefs {
+  theme: "light" | "dark" | "system";
+  textSize: "normal" | "large";
+  density: "comfortable" | "compact";
+  numbers: "indian" | "international";
+  voiceLang: "en-IN" | "hi-IN";
+  speakReplies: boolean;
+  signName: string;
+  signPhone: string;
+  reviewNeedsReason: boolean;
+}
+export const DEFAULT_PREFS: Prefs = { theme: "system", textSize: "normal", density: "comfortable", numbers: "indian", voiceLang: "en-IN", speakReplies: true, signName: "", signPhone: "", reviewNeedsReason: true };
+
 interface Saved {
+  prefs: Prefs;
   profile: BuyerProfile;
   memory: VendorMemory[];
   decisions: Decision[];
@@ -63,12 +78,15 @@ interface Live {
 }
 export type State = Saved & Live;
 
-const KEY = "munim.v2";
+const KEY = "parakh.v1";
 function loadSaved(): Saved {
-  const base: Saved = { profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [] };
+  const base: Saved = { prefs: { ...DEFAULT_PREFS }, profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [] };
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...base, ...(JSON.parse(raw) as Partial<Saved>) };
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<Saved>;
+      return { ...base, ...saved, prefs: { ...DEFAULT_PREFS, ...saved.prefs } };
+    }
   } catch {
     /* ignore */
   }
@@ -78,9 +96,9 @@ function loadSaved(): Saved {
 let state: State = { ...loadSaved(), docs: [], events: [], phase: "idle", error: "", toasts: [], request: null, blobUrls: {} };
 const subs = new Set<() => void>();
 function persist() {
-  const { profile, memory, decisions, confirmedBanks, invoices, audits, activity } = state;
+  const { prefs, profile, memory, decisions, confirmedBanks, invoices, audits, activity } = state;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ profile, memory, decisions, confirmedBanks, invoices: invoices.slice(-200), audits: audits.slice(-30), activity: activity.slice(-60) }));
+    localStorage.setItem(KEY, JSON.stringify({ prefs, profile, memory, decisions, confirmedBanks, invoices: invoices.slice(-200), audits: audits.slice(-30), activity: activity.slice(-60) }));
   } catch {
     /* quota or private mode */
   }
@@ -230,6 +248,46 @@ export function confirmBank(inv: Invoice) {
   toast(`Saved the new bank account for ${inv.supplier.name}`);
 }
 export const setProfile = (p: Partial<BuyerProfile>) => set({ profile: { ...state.profile, ...p } });
+/** Name used to sign supplier messages: from Settings, else the business name. */
+export const useSender = () =>
+  useStore((s) => [s.prefs.signName.trim() || s.profile.name || "Accounts team", s.prefs.signName.trim() && s.profile.name ? s.profile.name : "", s.prefs.signPhone.trim()].filter(Boolean).join(", "));
+export const setPrefs = (p: Partial<Prefs>) => {
+  set({ prefs: { ...state.prefs, ...p } });
+  applyPrefs();
+};
+/** Put look-and-feel preferences on <html> so CSS can follow them. */
+export function applyPrefs() {
+  const p = state.prefs;
+  const dark = p.theme === "dark" || (p.theme === "system" && typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const el = document.documentElement;
+  el.dataset.theme = dark ? "dark" : "light";
+  el.dataset.text = p.textSize;
+  el.dataset.density = p.density;
+  el.style.colorScheme = dark ? "dark" : "light";
+  setNumberStyle(p.numbers);
+}
+if (typeof window !== "undefined") {
+  applyPrefs();
+  matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", applyPrefs);
+}
+/** Everything saved on this device, as a backup file. */
+export const exportData = () => JSON.stringify({ app: "parakh", version: 1, savedAt: new Date().toISOString(), data: JSON.parse(localStorage.getItem(KEY) ?? "{}") }, null, 2);
+export function importData(text: string) {
+  const parsed = JSON.parse(text) as { app?: string; data?: Partial<Saved> };
+  if (parsed.app !== "parakh" || !parsed.data) throw new Error("This isn't a Parakh backup file.");
+  const d = parsed.data;
+  set({ ...d, prefs: { ...DEFAULT_PREFS, ...d.prefs } } as Partial<State>);
+  applyPrefs();
+}
+export function deleteAllData() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+  set({ prefs: { ...DEFAULT_PREFS }, profile: {}, memory: [], decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [], docs: [], events: [], phase: "idle" });
+  applyPrefs();
+}
 export const setRequest = (request: State["request"]) => set({ request }, false);
 export function resetDemo() {
   set({ profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [] });
@@ -237,7 +295,7 @@ export function resetDemo() {
 }
 export function forgetMemory() {
   set({ memory: [] });
-  toast("Munim forgot all suppliers", "info");
+  toast("Parakh forgot all suppliers", "info");
 }
 
 /** Carry out actions the user confirmed in the command bar. */

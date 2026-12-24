@@ -1,0 +1,305 @@
+import { useRef, useState, type ReactNode } from "react";
+import { DownloadSimple, UploadSimple, Trash, ArrowsClockwise, Storefront, CheckCircle, Warning } from "@phosphor-icons/react";
+import { OPTIONAL_CHECKS } from "../../lib/schema";
+import { validateGstin } from "../../lib/gst";
+import { deleteAllData, exportData, forgetMemory, importData, navigate, resetDemo, setPrefs, setProfile, toast, useStore, type Prefs } from "../store";
+import { inr, saveFile } from "../lib/client";
+
+const SECTIONS = [
+  ["business", "Business"],
+  ["checks", "GST checks"],
+  ["approvals", "Approvals"],
+  ["messages", "Supplier messages"],
+  ["look", "Look and feel"],
+  ["voice", "Voice"],
+  ["data", "Your data"],
+] as const;
+
+/** A row of mutually exclusive choices. */
+function Choice<T extends string>({ label, value, options, onChange, hint }: { label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void; hint?: string }) {
+  return (
+    <div className="set-row">
+      <div className="set-label">
+        <span id={`l-${label}`}>{label}</span>
+        {hint && <small>{hint}</small>}
+      </div>
+      <div className="seg-ctl" role="radiogroup" aria-labelledby={`l-${label}`}>
+        {options.map(([v, t]) => (
+          <button key={v} role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => onChange(v)}>
+            {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <label className="set-row toggle-row">
+      <span className="set-label">
+        <span>{label}</span>
+        {hint && <small>{hint}</small>}
+      </span>
+      <input type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="set-row field-row">
+      <span className="set-label">
+        <span>{label}</span>
+        {hint && <small>{hint}</small>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+export function Settings() {
+  const profile = useStore((s) => s.profile);
+  const prefs = useStore((s) => s.prefs);
+  const memory = useStore((s) => s.memory);
+  const audits = useStore((s) => s.audits);
+  const decisions = useStore((s) => s.decisions);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [limitText, setLimitText] = useState(String(profile.approvalLimit ?? ""));
+  const g = profile.gstin ? validateGstin(profile.gstin) : null;
+  const skip = new Set(profile.skipChecks ?? []);
+  const p = <K extends keyof Prefs>(k: K) => (v: Prefs[K]) => setPrefs({ [k]: v } as Partial<Prefs>);
+
+  return (
+    <div className="page settings-page">
+      <div className="page-head">
+        <div>
+          <h1>Settings</h1>
+          <p className="sub">Changes save as you make them, on this device.</p>
+        </div>
+      </div>
+      <div className="settings-layout">
+        <nav className="set-nav" aria-label="Settings sections">
+          {SECTIONS.map(([id, t]) => (
+            <a key={id} href={`#/settings`} onClick={(e) => (e.preventDefault(), document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))}>
+              {t}
+            </a>
+          ))}
+        </nav>
+        <div className="set-body">
+          <section id="set-business" className="set-sec">
+            <h2>Business</h2>
+            <Field label="Business name">
+              <input value={profile.name ?? ""} onChange={(e) => setProfile({ name: e.target.value })} />
+            </Field>
+            <Field label="Your GSTIN" hint={g ? <span className={g.valid ? "okc" : "badc"}>{g.valid ? `Valid · ${g.state} · ${g.entity}` : g.problems[0]}</span> : "Invoices billed to a different GSTIN are flagged."}>
+              <input className="mono" maxLength={15} value={profile.gstin ?? ""} onChange={(e) => setProfile({ gstin: e.target.value.toUpperCase().trim() })} />
+            </Field>
+          </section>
+
+          <section id="set-checks" className="set-sec">
+            <h2>GST checks</h2>
+            <p className="set-intro">GSTIN check digits, tax maths, place of supply and changed bank accounts are always checked.</p>
+            <Choice
+              label="Missing e-invoice number (IRN)"
+              hint="E-invoicing is required for suppliers above ₹5 crore turnover."
+              value={profile.irn ?? "info"}
+              options={[
+                ["info", "Note only"],
+                ["warning", "Needs review"],
+                ["error", "Hold"],
+              ]}
+              onChange={(v) => setProfile({ irn: v })}
+            />
+            {OPTIONAL_CHECKS.map((c) => {
+              const on = !c.codes.some((x) => skip.has(x));
+              return (
+                <Toggle
+                  key={c.label}
+                  label={c.label}
+                  hint={c.detail}
+                  checked={on}
+                  onChange={(v) => {
+                    const next = new Set(skip);
+                    for (const x of c.codes) if (v) next.delete(x);
+                    else next.add(x);
+                    setProfile({ skipChecks: [...next] });
+                  }}
+                />
+              );
+            })}
+            <Choice
+              label="Large bill means"
+              hint="Compared with the supplier's average invoice."
+              value={String(profile.unusualMultiple ?? 3)}
+              options={[
+                ["2", "2× usual"],
+                ["3", "3× usual"],
+                ["5", "5× usual"],
+              ]}
+              onChange={(v) => setProfile({ unusualMultiple: Number(v) })}
+            />
+            <Toggle label="Second look by the Investigator agent" hint="Re-reads up to 4 invoices with serious problems to catch misreads. Off makes audits faster and cheaper." checked={profile.investigate !== false} onChange={(v) => setProfile({ investigate: v })} />
+          </section>
+
+          <section id="set-approvals" className="set-sec">
+            <h2>Approvals</h2>
+            <Field label="Approval limit (₹)" hint={profile.approvalLimit ? `Bills split to stay just under ${inr(profile.approvalLimit)} are flagged.` : "Leave empty to skip split-billing checks."}>
+              <input
+                inputMode="numeric"
+                value={limitText}
+                onChange={(e) => {
+                  const t = e.target.value.replace(/[^\d]/g, "");
+                  setLimitText(t);
+                  setProfile({ approvalLimit: Number(t) || undefined });
+                }}
+              />
+            </Field>
+            <Toggle label="Approving a held invoice needs a reason" hint="Always on. Every override is logged." checked disabled onChange={() => {}} />
+            <Toggle label="Approving a Review invoice needs a reason" checked={prefs.reviewNeedsReason} onChange={p("reviewNeedsReason")} />
+          </section>
+
+          <section id="set-messages" className="set-sec">
+            <h2>Supplier messages</h2>
+            <p className="set-intro">Used to sign the messages Parakh drafts when you ask a supplier to fix an invoice.</p>
+            <Field label="Your name">
+              <input value={prefs.signName} placeholder="e.g. Himanshu, Accounts" onChange={(e) => setPrefs({ signName: e.target.value })} />
+            </Field>
+            <Field label="Phone for replies">
+              <input value={prefs.signPhone} inputMode="tel" placeholder="Optional" onChange={(e) => setPrefs({ signPhone: e.target.value })} />
+            </Field>
+          </section>
+
+          <section id="set-look" className="set-sec">
+            <h2>Look and feel</h2>
+            <Choice
+              label="Theme"
+              value={prefs.theme}
+              options={[
+                ["light", "Light"],
+                ["dark", "Dark"],
+                ["system", "Match device"],
+              ]}
+              onChange={p("theme")}
+            />
+            <Choice
+              label="Text size"
+              value={prefs.textSize}
+              options={[
+                ["normal", "Normal"],
+                ["large", "Large"],
+              ]}
+              onChange={p("textSize")}
+            />
+            <Choice
+              label="Spacing"
+              hint="Compact fits more rows in tables."
+              value={prefs.density}
+              options={[
+                ["comfortable", "Comfortable"],
+                ["compact", "Compact"],
+              ]}
+              onChange={p("density")}
+            />
+            <Choice
+              label="Amounts"
+              value={prefs.numbers}
+              options={[
+                ["indian", "₹1,09,830"],
+                ["international", "₹109,830"],
+              ]}
+              onChange={p("numbers")}
+            />
+          </section>
+
+          <section id="set-voice" className="set-sec">
+            <h2>Voice</h2>
+            <Choice
+              label="Language you speak in"
+              value={prefs.voiceLang}
+              options={[
+                ["en-IN", "English"],
+                ["hi-IN", "हिंदी / Hinglish"],
+              ]}
+              onChange={p("voiceLang")}
+            />
+            <Toggle label="Read replies aloud" checked={prefs.speakReplies} onChange={p("speakReplies")} />
+          </section>
+
+          <section id="set-data" className="set-sec">
+            <h2>Your data</h2>
+            <p className="set-intro">
+              Everything stays in this browser: {memory.length} supplier{memory.length === 1 ? "" : "s"}, {audits.length} audit{audits.length === 1 ? "" : "s"} and {decisions.length} decision{decisions.length === 1 ? "" : "s"}. Invoices are sent to the AI model only while an audit runs.
+            </p>
+            <div className="btn-row">
+              <button className="ghost" onClick={() => saveFile(`parakh-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), "application/json")}>
+                <DownloadSimple size={16} aria-hidden="true" /> Download backup
+              </button>
+              <button className="ghost" onClick={() => fileRef.current?.click()}>
+                <UploadSimple size={16} aria-hidden="true" /> Restore backup
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  try {
+                    importData(await f.text());
+                    toast("Backup restored", "ok");
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : "Couldn't read that file", "warn");
+                  }
+                }}
+              />
+              <button className="ghost" onClick={() => navigate("/suppliers")}>
+                <Storefront size={16} aria-hidden="true" /> View suppliers
+              </button>
+            </div>
+            <div className="danger-zone">
+              <div>
+                <b>Forget suppliers</b>
+                <small>Bank accounts and averages are learned again from new audits.</small>
+              </div>
+              <button className="ghost" onClick={() => confirm("Forget all saved suppliers? Bank-account checks start from scratch.") && forgetMemory()}>
+                <Trash size={16} aria-hidden="true" /> Forget
+              </button>
+            </div>
+            <div className="danger-zone">
+              <div>
+                <b>Reset to the demo business</b>
+                <small>Clears audits and decisions. Keeps your look-and-feel settings.</small>
+              </div>
+              <button className="ghost" onClick={() => confirm("Reset to the demo business? Your audits and decisions will be cleared.") && resetDemo()}>
+                <ArrowsClockwise size={16} aria-hidden="true" /> Reset
+              </button>
+            </div>
+            <div className="danger-zone">
+              <div>
+                <b>Delete everything</b>
+                <small>Removes all Parakh data from this browser. This can't be undone.</small>
+              </div>
+              <button className="ghost danger" onClick={() => confirm("Delete all Parakh data from this browser? This can't be undone.") && deleteAllData()}>
+                <Trash size={16} aria-hidden="true" /> Delete
+              </button>
+            </div>
+            <p className="model-note">
+              {audits.at(-1) ? (
+                <>
+                  <CheckCircle size={15} weight="fill" className="okc" aria-hidden="true" /> AI model on the last audit: {audits.at(-1)!.model}
+                </>
+              ) : (
+                <>
+                  <Warning size={15} aria-hidden="true" /> The AI model is shown after your first audit.
+                </>
+              )}
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -231,7 +231,7 @@ export const SAMPLES: Sample[] = [
   },
 ];
 
-/** What Munim "remembers" in the demo: one earlier audit of Kaveri Packaging. */
+/** What Parakh "remembers" in the demo: one earlier audit of Kaveri Packaging. */
 export const DEMO_MEMORY: VendorMemory[] = [
   { gstin: V.kaveri.gstin, name: V.kaveri.name, bankAccount: "50200041874410", invoices: 6, totalBilled: 141600, lastInvoiceNumber: "KPI/26-27/0377", lastSeen: "2026-11-20" },
 ];

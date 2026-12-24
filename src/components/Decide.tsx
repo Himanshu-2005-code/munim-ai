@@ -3,6 +3,7 @@ import { CheckCircle, ChatCircleText, HandPalm, X, Copy, EnvelopeSimple, Whatsap
 import type { Finding, Invoice } from "../../lib/schema";
 import { draftFallback, type Draft } from "../../lib/assist-shared";
 import { inr } from "../lib/client";
+import { getState } from "../store";
 
 export type DecisionKind = "pay" | "query" | "hold";
 export interface Decision {
@@ -94,7 +95,7 @@ function PayDialog({ status, inv, label, findings, onClose, onConfirm }: { statu
   const [sure, setSure] = useState(false);
   const errors = findings.filter((f) => f.severity === "error");
   const bank = findings.some((f) => f.code === "bank-changed");
-  const needsReason = status !== "pass";
+  const needsReason = status === "hold" || (status === "review" && getState().prefs.reviewNeedsReason);
   return (
     <Modal title={`Approve ${inv?.supplier.name ?? label} for payment?`} onClose={onClose}>
       <p>
@@ -102,7 +103,7 @@ function PayDialog({ status, inv, label, findings, onClose, onConfirm }: { statu
       </p>
       {status === "hold" && (
         <div className="warn-box">
-          <b>Munim recommends holding this invoice.</b>
+          <b>Parakh recommends holding this invoice.</b>
           <ul>
             {errors.map((f, i) => (
               <li key={i}>{f.title}</li>
@@ -214,7 +215,7 @@ function DraftDialog({ inv, findings, from, onClose, onSent }: { inv: Invoice; f
   );
 }
 
-/** After you verify a changed bank account with the supplier, Munim learns it. Never before. */
+/** After you verify a changed bank account with the supplier, Parakh learns it. Never before. */
 export function ConfirmBank({ inv, onConfirm }: { inv: Invoice; onConfirm: () => void }) {
   const [open, setOpen] = useState(false);
   const [called, setCalled] = useState(false);
@@ -226,7 +227,7 @@ export function ConfirmBank({ inv, onConfirm }: { inv: Invoice; onConfirm: () =>
       {open && (
         <Modal title="Save the new bank account?" onClose={() => setOpen(false)}>
           <p>
-            Munim will remember account <b className="mono">…{(inv.bankAccount ?? "").slice(-4)}</b> for {inv.supplier.name}, and stop flagging it.
+            Parakh will remember account <b className="mono">…{(inv.bankAccount ?? "").slice(-4)}</b> for {inv.supplier.name}, and stop flagging it.
           </p>
           <label className="check">
             <input type="checkbox" checked={called} onChange={(e) => setCalled(e.target.checked)} /> I called the supplier on a number I already had (not one printed on this invoice) and they confirmed the change
@@ -247,5 +248,5 @@ export function ConfirmBank({ inv, onConfirm }: { inv: Invoice; onConfirm: () =>
 
 export function decisionsCsv(list: Decision[]): string {
   const esc = (s: string | number | undefined) => `"${String(s ?? "").replace(/"/g, '""')}"`;
-  return ["When,Supplier,Invoice no,Amount,Munim status,Decision,Reason", ...list.map((d) => [d.at, d.supplier, d.number, d.amount, d.auditStatus, d.decision, d.reason].map(esc).join(","))].join("\n");
+  return ["When,Supplier,Invoice no,Amount,Parakh status,Decision,Reason", ...list.map((d) => [d.at, d.supplier, d.number, d.amount, d.auditStatus, d.decision, d.reason].map(esc).join(","))].join("\n");
 }

@@ -30,7 +30,7 @@ async function withFallback<T>(fn: (m: Model) => Promise<T>, models?: { primary:
   return null;
 }
 
-const CLERK_SYSTEM = `You are the Clerk agent of Munim AI, an Indian GST invoice auditor. The user speaks English, Hindi or Hinglish (speech-to-text, so expect errors: "eighteen percent" = 18, "do sau" = 200, "sat sau" = 700, "lakh" = 100000).
+const CLERK_SYSTEM = `You are the Clerk agent of Parakh, an Indian GST invoice auditor. The user speaks English, Hindi or Hinglish (speech-to-text, so expect errors: "eighteen percent" = 18, "do sau" = 200, "sat sau" = 700, "lakh" = 100000).
 Turn what they said into actions. Never invent numbers they did not say; use null.
 - Reading out an invoice → addInvoice (supplier, GSTIN if spoken, items with quantity and unit price, GST rate).
 - "audit", "check karo", "jaanch" → runAudit. "samples", "demo" → loadSamples. "clear", "hata do sab" → clearInvoices.
@@ -54,7 +54,7 @@ export async function drafter(inv: Invoice, findings: Finding[], from: string, m
   const res = await withFallback(async (model) => {
     const r = await generateText({
       model,
-      system: "You are the Drafter agent of Munim AI. Write a short, polite, firm email from an Indian business to its supplier asking for a corrected GST invoice. Quote each problem exactly as given, with the expected and found values. No threats, no legal advice, no made-up facts. Sign off with the sender name given.",
+      system: "You are the Drafter agent of Parakh. Write a short, polite, firm email from an Indian business to its supplier asking for a corrected GST invoice. Quote each problem exactly as given, with the expected and found values. No threats, no legal advice, no made-up facts. Sign off with the sender name given.",
       prompt: JSON.stringify({ from, supplier: inv.supplier.name, invoiceNumber: inv.invoiceNumber, date: inv.invoiceDate, total: inv.totals.grandTotal, problems: issues.map((f) => ({ title: f.title, detail: f.detail, expected: f.expected, found: f.found })) }),
       output: Output.object({ schema: DraftSchema }),
       abortSignal: AbortSignal.timeout(25_000),

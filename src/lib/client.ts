@@ -83,7 +83,7 @@ export function save(s: Saved) {
 }
 
 /**
- * Learn from a finished audit. Munim never learns a new bank account by itself:
+ * Learn from a finished audit. Parakh never learns a new bank account by itself:
  * if the bank changed, the old one is kept until the user confirms the change.
  */
 export function learn(memory: VendorMemory[], extracted: Record<string, Invoice>, findings: Finding[]): VendorMemory[] {
@@ -142,10 +142,13 @@ export async function streamAudit(docs: Doc[], profile: BuyerProfile, memory: Ve
   if (buf.trim()) onEvent(JSON.parse(buf) as TraceEvent);
 }
 
-export const inr = (n: number | null | undefined) => (n == null ? "—" : `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
+let numberLocale = "en-IN";
+/** Indian grouping (₹1,09,830) or international (₹109,830), from Settings. */
+export const setNumberStyle = (s: "indian" | "international") => (numberLocale = s === "indian" ? "en-IN" : "en-US");
+export const inr = (n: number | null | undefined) => (n == null ? "—" : `₹${n.toLocaleString(numberLocale, { maximumFractionDigits: 2 })}`);
 
 export function reportMarkdown(report: Report, findings: Finding[], extracted: Record<string, Invoice>) {
-  const lines = [`# Munim AI audit — ${report.verdict.toUpperCase()}`, "", `**${report.headline}**`, "", report.summary, "", `Input tax credit at risk: **${inr(report.itcAtRisk)}**`, "", "## Invoices", ""];
+  const lines = [`# Parakh audit — ${report.verdict.toUpperCase()}`, "", `**${report.headline}**`, "", report.summary, "", `Input tax credit at risk: **${inr(report.itcAtRisk)}**`, "", "## Invoices", ""];
   for (const p of report.perInvoice) {
     const inv = extracted[p.invoice];
     lines.push(`### ${p.invoice} — ${p.status.toUpperCase()}`, inv ? `${inv.supplier.name ?? "?"} · ${inv.invoiceNumber ?? "?"} · ${inv.invoiceDate ?? "?"} · ${inr(inv.totals.grandTotal)}` : "", p.reason, "");

@@ -14,7 +14,7 @@ export function Overview() {
     return (
       <div className="page">
         <section className="welcome">
-          <h1>Your munim checks every GST invoice before you pay it.</h1>
+          <h1>Parakh checks every GST invoice before you pay it.</h1>
           <p>Drop in supplier invoices. Seven agents read them, prove every rupee with GST rules, investigate anything odd, and line up what to pay, query or hold. Nothing is paid or learned without your confirmation.</p>
           <div className="welcome-cta">
             <button className="primary big" disabled={phase === "running"} onClick={async () => runAudit(await addSamples())}>

@@ -7,9 +7,9 @@ import type { TraceEvent } from "./schema";
 
 const docs = (ids: string[]) => ids.map((id) => ({ id, name: SAMPLES.find((s) => s.id === id)!.file, text: `SAMPLE:${id}` }));
 
-async function run(ids: string[], model = fakeModel(), fallback = model) {
+async function run(ids: string[], model = fakeModel(), fallback = model, profile = PROFILE) {
   const events: TraceEvent[] = [];
-  const report = await runAudit({ invoices: docs(ids), profile: PROFILE, memory: DEMO_MEMORY, emit: (e) => events.push(e), today: "2026-12-25", sampleTruth: SAMPLE_TRUTH, models: { primary: model, fallback } });
+  const report = await runAudit({ invoices: docs(ids), profile, memory: DEMO_MEMORY, emit: (e) => events.push(e), today: "2026-12-25", sampleTruth: SAMPLE_TRUTH, models: { primary: model, fallback } });
   const findings = events.flatMap((e) => (e.type === "finding" ? [e.finding] : []));
   return { report, events, findings };
 }
@@ -68,5 +68,24 @@ describe("helpers", () => {
     expect(statusOf([])).toBe("pass");
     expect(statusOf([{ invoice: "a", code: "x", severity: "warning", title: "", detail: "", source: "rule" }])).toBe("review");
     expect(statusOf([{ invoice: "a", code: "x", severity: "error", title: "", detail: "", source: "rule" }])).toBe("hold");
+  });
+});
+
+describe("business settings", () => {
+  it("skips checks the business switched off, but never the bank-account check", async () => {
+    const { findings } = await run(["s1", "s5", "s6"], fakeModel(), fakeModel(), { ...PROFILE, skipChecks: ["duplicate", "same-amount", "new-vendor"] });
+    expect(findings.some((f) => f.code === "duplicate")).toBe(false);
+    expect(findings.some((f) => f.code === "bank-changed")).toBe(true);
+  });
+
+  it("can treat a missing IRN as a reason to hold", async () => {
+    const { report, findings } = await run(["s1"], fakeModel(), fakeModel(), { ...PROFILE, irn: "error" });
+    expect(findings.find((f) => f.code === "no-irn")?.severity).toBe("error");
+    expect(report.perInvoice[0].status).toBe("hold");
+  });
+
+  it("skips the Investigator when switched off", async () => {
+    const { events } = await run(["s2"], fakeModel(), fakeModel(), { ...PROFILE, investigate: false });
+    expect(events.some((e) => e.type === "agent" && e.agent === "Investigator")).toBe(false);
   });
 });

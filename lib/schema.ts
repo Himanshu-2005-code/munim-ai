@@ -76,7 +76,26 @@ export interface BuyerProfile {
   name?: string;
   gstin?: string;
   approvalLimit?: number;
+  /** How seriously to treat a missing IRN (e-invoice number). Default "info". */
+  irn?: "info" | "warning" | "error";
+  /** Flag an invoice this many times larger than the supplier's average. Default 3. */
+  unusualMultiple?: number;
+  /** Finding codes the business has switched off. Bank-account and tax-maths checks cannot be switched off. */
+  skipChecks?: string[];
+  /** Let the Investigator agent re-read flagged invoices. Default true. */
+  investigate?: boolean;
 }
+
+/** Checks a business may switch off in Settings. Safety checks (bank change, GSTIN, tax maths) are not in this list. */
+export const OPTIONAL_CHECKS: Array<{ codes: string[]; label: string; detail: string }> = [
+  { codes: ["duplicate", "same-amount"], label: "Duplicate invoices", detail: "Same number, or same supplier and amount, in one batch." },
+  { codes: ["split-billing"], label: "Split billing", detail: "Several bills from one supplier that each sit just under your approval limit." },
+  { codes: ["old-rate"], label: "Old GST rates", detail: "12% or 28% on invoices dated on or after 22 Sep 2025." },
+  { codes: ["no-hsn", "bad-hsn"], label: "HSN / SAC codes", detail: "Missing or badly formed HSN/SAC codes on each line." },
+  { codes: ["unusual-amount"], label: "Unusually large bills", detail: "Bills far above the supplier's usual amount." },
+  { codes: ["vendor-renamed"], label: "Supplier name changes", detail: "The same GSTIN arriving under a different name." },
+  { codes: ["new-vendor"], label: "First invoice from a supplier", detail: "A note to check new GSTINs on the GST portal." },
+];
 
 export interface VendorMemory {
   gstin: string;

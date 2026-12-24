@@ -2,7 +2,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Shell } from "./ui/Shell";
 import { Overview } from "./pages/Overview";
 import { Inbox, InvoiceDetail } from "./pages/Inbox";
-import { AuditRoom, Approvals, Suppliers, SupplierDetail, Reports, ReportDetail, Settings } from "./pages/Other";
+import { AuditRoom, Approvals, Suppliers, SupplierDetail, Reports, ReportDetail } from "./pages/Other";
+import { Settings } from "./pages/Settings";
+import { useStore } from "./store";
 
 function useHash() {
   return useSyncExternalStore(
@@ -19,8 +21,9 @@ export default function App() {
   const parts = path.split("/").filter(Boolean);
   const query = new URLSearchParams(qs);
   const first = parts[0] ?? "";
+  const numbers = useStore((s) => s.prefs.numbers);
   useEffect(() => {
-    document.title = `${TITLES[first] ?? "Munim AI"} · Munim AI`;
+    document.title = `${TITLES[first] ?? "Parakh"} · Parakh`;
     window.scrollTo({ top: 0 });
   }, [path, first]);
 
@@ -56,7 +59,7 @@ export default function App() {
   }
   return (
     <Shell path={path}>
-      <div key={path} className="page-anim">
+      <div key={path + numbers} className="page-anim">
         {page}
       </div>
     </Shell>
