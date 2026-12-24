@@ -14,7 +14,7 @@ http
     const body = JSON.parse(raw);
     if (req.url?.startsWith("/api/assist")) {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify(body.task === "clerk" ? parseCommandFallback(body.text) : draftFallback(body.invoice, body.findings, body.from)));
+      return res.end(JSON.stringify(body.task === "clerk" ? parseCommandFallback(body.text, body.lang) : draftFallback(body.invoice, body.findings, body.from)));
     }
     const invoices = body.invoices.map((d: { id: string; name: string }) => (SAMPLES.some((s) => s.id === d.id) ? { id: d.id, name: d.name, text: `SAMPLE:${d.id}` } : d));
     res.writeHead(200, { "content-type": "application/x-ndjson" });

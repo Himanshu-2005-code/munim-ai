@@ -70,3 +70,36 @@ describe("Drafter", () => {
     expect((await drafter(inv, findings, "Himanshu", { primary: dead, fallback: dead })).by).toBe("template");
   });
 });
+
+describe("Hindi voice", () => {
+  it("understands Devanagari speech with Hindi numbers and replies in Hindi", () => {
+    const r = parseCommandFallback("कावेरी पैकेजिंग का बिल, तीन सौ बॉक्स, चौंसठ रुपये, 18 प्रतिशत");
+    const a = r.actions[0];
+    expect(a.type).toBe("addInvoice");
+    if (a.type === "addInvoice") {
+      expect(a.invoice.supplierName).toBe("Kaveri Paikejing");
+      expect(a.invoice.items[0]).toMatchObject({ quantity: 300, unitPrice: 64, gstRate: 18 });
+    }
+    expect(r.reply).toMatch(/मैंने समझा/);
+  });
+  it("runs commands said in Hindi", () => {
+    const t = (s: string) => parseCommandFallback(s).actions.map((a) => a.type);
+    expect(t("सैंपल लोड करो और ऑडिट करो")).toEqual(["loadSamples", "runAudit"]);
+    expect(parseCommandFallback("सिर्फ होल्ड वाले दिखाओ").actions[0]).toEqual({ type: "showOnly", status: "hold" });
+    expect(parseCommandFallback("अप्रूवल लिमिट पचास हज़ार").actions[0]).toEqual({ type: "setApprovalLimit", value: 50000 });
+    expect(parseCommandFallback("विस्टा का बिल होल्ड करो").actions[0]).toEqual({ type: "decide", supplier: "Vista", decision: "hold" });
+    expect(parseCommandFallback("डेक्कन स्टील का पेमेंट कर दो").actions[0]).toEqual({ type: "decide", supplier: "Dekkan Stil", decision: "pay" });
+    expect(parseCommandFallback("गंगा से क्वेरी करो").actions[0]).toEqual({ type: "decide", supplier: "Ganga", decision: "query" });
+  });
+  it("handles typed Hinglish and Hindi mode", () => {
+    const r = parseCommandFallback("kaveri ka bill teen sau box chausath rupaye 18 percent", "hi");
+    expect(r.actions[0].type).toBe("addInvoice");
+    expect(r.reply).toMatch(/कावेरी|Kaveri/);
+  });
+  it("matches Hindi-spoken names to suppliers", async () => {
+    const { sameName } = await import("./hindi");
+    expect(sameName("dekkan stil", "Deccan Steel Utensils LLP")).toBe(true);
+    expect(sameName("कावेरी", "Kaveri Packaging Industries")).toBe(true);
+    expect(sameName("vista", "Ganga Electricals")).toBe(false);
+  });
+});

@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { BuyerProfile, Finding, Invoice, Report, TraceEvent, VendorMemory } from "../lib/schema";
 import { DEMO_MEMORY, PROFILE, SAMPLES } from "../lib/samples";
 import { spokenToText, type Action } from "../lib/assist-shared";
+import { sameName } from "../lib/hindi";
 import { fileToDoc, learn, loadSamples, streamAudit, inr, setNumberStyle, type Doc } from "./lib/client";
 import type { Decision, DecisionKind } from "./components/Decide";
 
@@ -323,7 +324,7 @@ export async function applyActions(actions: Action[]) {
     else if (a.type === "decide") {
       const q = a.supplier.toLowerCase();
       const words = q.split(/\s+/).filter((w) => w.length > 3);
-      const hit = [...state.invoices].reverse().find((r) => [r.invoice.supplier.name, r.invoice.invoiceNumber, r.label].some((v) => v && (v.toLowerCase().includes(q) || words.some((w) => v.toLowerCase().includes(w)))));
+      const hit = [...state.invoices].reverse().find((r) => [r.invoice.supplier.name, r.invoice.invoiceNumber, r.label].some((v) => v && (v.toLowerCase().includes(q) || words.some((w) => v.toLowerCase().includes(w)) || sameName(q, v))));
       if (hit) {
         navigate(`/inbox/${encodeURIComponent(hit.id)}`);
         setRequest({ id: hit.id, kind: a.decision });

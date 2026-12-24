@@ -7,29 +7,29 @@
 */
 :root {
   /* Calm light theme: soft grey-green paper, quiet borders, one ink-blue accent. */
-  --paper: #f4f5f2;
-  --sheet: #fafbf9;
+  --paper: #f5f7fa;
+  --sheet: #f9fafc;
   --card: #ffffff;
-  --sunk: #eaece7;
-  --hover: #f3f5f1;
-  --rule: #e1e4de;
-  --rule-soft: #eceee9;
-  --rule-blue: #e1e4de;
-  --margin: #d9dcd5;
-  --ink: #1f2724;
-  --ink-2: #5a6560;
-  --bahi: #34557a;
-  --bahi-deep: #27415f;
-  --accent-wash: #e8eef5;
-  --gold: #9c7a33;
+  --sunk: #eceff4;
+  --hover: #f1f4f8;
+  --rule: #e2e6ec;
+  --rule-soft: #edf0f4;
+  --rule-blue: #e2e6ec;
+  --margin: #dfe3ea;
+  --ink: #172033;
+  --ink-2: #556076;
+  --bahi: #0b7c7e;
+  --bahi-deep: #075f61;
+  --accent-wash: #e2f3f3;
+  --gold: #b48a2c;
   --pass: #2a7350;
   --pass-wash: #e3f1e8;
   --review: #855d00;
   --review-wash: #f8efd9;
   --hold: #a83a31;
   --hold-wash: #f9e5e2;
-  --room: #1e2723;
-  --shadow: 0 1px 2px rgba(31, 39, 36, 0.06);
+  --room: #13233a;
+  --shadow: 0 1px 2px rgba(23, 32, 51, 0.06);
   --display: "Fraunces Variable", Georgia, serif;
   --body: "Archivo Variable", system-ui, sans-serif;
   --pad-y: 11px;
@@ -41,28 +41,28 @@
   font-variant-numeric: tabular-nums;
 }
 :root[data-theme="dark"] {
-  --paper: #121715;
-  --sheet: #181e1b;
-  --card: #1d2420;
-  --sunk: #232b27;
-  --hover: #222a26;
-  --rule: #2c3531;
-  --rule-soft: #262e2a;
-  --rule-blue: #2c3531;
-  --margin: #2c3531;
-  --ink: #e3e8e5;
-  --ink-2: #9ba7a1;
-  --bahi: #8fb3dc;
-  --bahi-deep: #b5cde9;
-  --accent-wash: #1f2a36;
-  --gold: #c9a65c;
+  --paper: #0e1520;
+  --sheet: #121b28;
+  --card: #162031;
+  --sunk: #1c283b;
+  --hover: #1a2536;
+  --rule: #26324a;
+  --rule-soft: #202b40;
+  --rule-blue: #26324a;
+  --margin: #26324a;
+  --ink: #e3e8f0;
+  --ink-2: #9ba7bb;
+  --bahi: #4fc3c4;
+  --bahi-deep: #8fdcdc;
+  --accent-wash: #11302f;
+  --gold: #d1aa5c;
   --pass: #79cf9f;
   --pass-wash: #1b2e24;
   --review: #e3b960;
   --review-wash: #2e2818;
   --hold: #f19a8f;
   --hold-wash: #351f1c;
-  --room: #0f1412;
+  --room: #0a1220;
   --shadow: none;
 }
 :root[data-text="large"] {
@@ -1131,8 +1131,8 @@ main {
 }
 .proposal {
   margin-top: 12px;
-  border: 2px solid var(--gold);
-  background: #fffaf0;
+  border: 1.5px solid var(--bahi);
+  background: var(--card);
   border-radius: 10px;
   padding: 12px 14px;
   animation: row-in 0.2s ease-out;
@@ -2726,61 +2726,71 @@ button.kpi:hover {
   }
 }
 
-/* ================= Calm pass: quiet sidebar, softer cards ================= */
+/* ================= Calm pass: navy sidebar, teal accent, softer cards ================= */
 .side {
-  background: var(--sheet);
-  color: var(--ink);
+  --side-bg: #13233a;
+  background: var(--side-bg);
+  color: #c3cddc;
+  border-right: 0;
+}
+:root[data-theme="dark"] .side {
+  --side-bg: #0a1322;
   border-right: 1px solid var(--rule);
 }
 .side-brand {
-  color: var(--ink);
+  color: #fff;
 }
 .side-brand b {
   font-weight: 600;
 }
 .side-brand small {
-  color: var(--ink-2);
+  color: #93a3ba;
 }
 .seal {
   border: 0;
-  background: var(--bahi);
-  color: var(--card);
+  background: #0f8b8d;
+  color: #fff;
   border-radius: 10px;
   width: 34px;
   height: 34px;
   font-size: 1.05rem;
 }
 .side nav a {
-  color: var(--ink-2);
+  color: #c3cddc;
   font-weight: 550;
 }
 .side nav a:hover {
-  background: var(--hover);
-  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
 }
 .side nav a[aria-current="page"] {
-  background: var(--accent-wash);
-  color: var(--bahi-deep);
+  background: rgba(79, 195, 196, 0.16);
+  color: #fff;
 }
 .side nav a[aria-current="page"]::before {
-  background: var(--bahi);
+  background: #4fc3c4;
+}
+.side nav a:focus-visible,
+.biz-btn:focus-visible {
+  outline: 2px solid #4fc3c4;
+  outline-offset: 1px;
 }
 .badge {
-  background: var(--sunk);
-  color: var(--ink);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
   font-weight: 700;
 }
 .biz {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 .biz-btn {
-  color: var(--ink);
+  color: #fff;
 }
 .biz-btn:hover {
-  background: var(--hover);
+  background: rgba(255, 255, 255, 0.06);
 }
 .biz-btn small {
-  color: var(--ink-2);
+  color: #93a3ba;
 }
 .page h1 {
   font-weight: 600;
@@ -2895,7 +2905,7 @@ kbd {
 
 /* dark theme touch-ups for older rules that used fixed colours */
 :root[data-theme="dark"] .primary {
-  color: #10161a;
+  color: #052224;
 }
 :root[data-theme="dark"] .tabs-row button.on {
   background: var(--card);
@@ -3143,4 +3153,20 @@ kbd {
 }
 .doc-list .ln {
   color: var(--ink-2);
+}
+.sample-btn {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--accent-wash);
+  color: var(--bahi-deep);
+  font-weight: 600;
+}
+.sample-btn:hover {
+  border-color: var(--bahi);
+}
+.primary:hover {
+  background: var(--bahi-deep);
+}
+:root[data-theme="dark"] .primary:hover {
+  background: #7fd6d6;
 }

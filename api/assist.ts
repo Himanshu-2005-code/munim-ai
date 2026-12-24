@@ -5,7 +5,7 @@ import { InvoiceSchema } from "../lib/schema.js";
 export const config = { maxDuration: 60 };
 
 const Body = z.discriminatedUnion("task", [
-  z.object({ task: z.literal("clerk"), text: z.string().min(1).max(2000) }),
+  z.object({ task: z.literal("clerk"), text: z.string().min(1).max(2000), lang: z.enum(["en", "hi"]).optional() }),
   z.object({
     task: z.literal("draft"),
     from: z.string().max(120),
@@ -34,6 +34,6 @@ export async function POST(request: Request): Promise<Response> {
   } catch (err) {
     return Response.json({ error: "Invalid request", detail: err instanceof Error ? err.message.slice(0, 300) : String(err) }, { status: 400 });
   }
-  if (body.task === "clerk") return Response.json(await clerk(body.text));
+  if (body.task === "clerk") return Response.json(await clerk(body.text, undefined, body.lang ?? "en"));
   return Response.json(await drafter(body.invoice, body.findings, body.from));
 }

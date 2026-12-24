@@ -65,13 +65,31 @@ export function useSpeech(lang: "en-IN" | "hi-IN", onFinal: (text: string) => vo
   return { supported, listening, interim, error, start, stop, setInterim };
 }
 
-/** Read a short reply aloud with the device's own voice. */
+/** Read a short reply aloud with the device's own voice. Hindi replies use a Hindi voice when the device has one. */
 export function say(text: string, lang: "en-IN" | "hi-IN") {
   if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang;
-  const v = speechSynthesis.getVoices().find((x) => x.lang === lang);
-  if (v) u.voice = v;
-  speechSynthesis.speak(u);
+  const speak = () => {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
+    const voices = speechSynthesis.getVoices();
+    const base = lang.slice(0, 2);
+    const v = voices.find((x) => x.lang === lang) ?? voices.find((x) => x.lang.replace("_", "-").startsWith(base)) ?? (base === "hi" ? voices.find((x) => /hindi/i.test(x.name)) : undefined);
+    if (v) u.voice = v;
+    u.rate = base === "hi" ? 0.95 : 1;
+    speechSynthesis.speak(u);
+  };
+  // Voices load late on first use in Chrome.
+  if (speechSynthesis.getVoices().length) speak();
+  else {
+    let done = false;
+    const once = () => {
+      if (done) return;
+      done = true;
+      speechSynthesis.removeEventListener("voiceschanged", once);
+      speak();
+    };
+    speechSynthesis.addEventListener("voiceschanged", once);
+    setTimeout(once, 600);
+  }
 }

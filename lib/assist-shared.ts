@@ -1,6 +1,7 @@
 /* Client-safe parts of the Clerk and Drafter: schemas, the rule-based parser, templates. No AI imports. */
 import { z } from "zod";
 import type { Finding, Invoice } from "./schema.js";
+import { hasDevanagari, hindiNumbersToDigits, toLatin } from "./hindi.js";
 
 export const SpokenInvoiceSchema = z.object({
   supplierName: z.string().nullable(),
@@ -36,36 +37,82 @@ const num = (s: string) => {
   return NUM[t.trim()] ?? NaN;
 };
 
-/** Rule-based Clerk for when no model is available: handles commands and simple spoken invoices. */
-export function parseCommandFallback(text: string): ClerkReply {
-  const t = text.toLowerCase();
+const titleCase = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const DECISION: Record<string, "pay" | "hold" | "query"> = { pay: "pay", pe: "pay", pement: "pay", payment: "pay", bhugtan: "pay", approve: "pay", apruv: "pay", hold: "hold", rok: "hold", roko: "hold", query: "query", kveri: "query", kvery: "query", sudhar: "query", sudharo: "query" };
+
+/**
+ * Rule-based Clerk for when no model is available: handles commands and simple spoken invoices,
+ * in English, Hinglish, or Hindi in Devanagari (as Chrome's Hindi speech-to-text writes it).
+ */
+export function parseCommandFallback(text: string, lang: "en" | "hi" = "en"): ClerkReply {
+  const hindi = lang === "hi" || hasDevanagari(text);
+  const latin = hindiNumbersToDigits(toLatin(text));
+  const t = latin
+    .toLowerCase()
+    .replace(/\brivyu\b/g, "review")
+    .replace(/\b(sab|sare|saare|sabhi)\b/g, "all")
+    .replace(/\bsirph\b/g, "sirf");
   const actions: Action[] = [];
-  if (/\b(sample|demo|namoona)/.test(t)) actions.push({ type: "loadSamples" });
-  if (/\b(clear|remove all|hata do)/.test(t)) actions.push({ type: "clearInvoices" });
-  const lim = t.match(/(?:approval )?limit[^\d]*([\d,.]+\s*(?:k|thousand|hazaar|lakh)?)/);
+  if (/\b(samples?|sainpal|saimpal|sempal|sampal|demo|namoona|namuna)\b/.test(t)) actions.push({ type: "loadSamples" });
+  if (/\b(clear|remove all|hata do|hatao|saaf karo|saph karo)\b/.test(t)) actions.push({ type: "clearInvoices" });
+  const lim = t.match(/(?:approval |apruval )?limit[^\d]*([\d,.]+\s*(?:k|thousand|hazaar|hajar|lakh)?)/);
   if (lim) actions.push({ type: "setApprovalLimit", value: num(lim[1]) });
-  const gst = text.toUpperCase().match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
-  if (gst && /\b(my|mera|meri|our)\b/.test(t)) actions.push({ type: "setGstin", value: gst[1] });
-  const show = t.match(/\b(?:show|dikhao|only|sirf)\b.*\b(hold|review|pass|all)\b|\b(hold|review|pass)\b.*\b(?:show|dikhao)\b/);
+  const gst = latin.toUpperCase().match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
+  if (gst && /\b(my|mera|meri|our|hamara)\b/.test(t)) actions.push({ type: "setGstin", value: gst[1] });
+  const show = t.match(/\b(?:show|dikhao|only|sirf)\b.*\b(hold|review|pass|all)\b|\b(hold|review|pass|all)\b.*\b(?:show|dikhao)\b/);
   if (show) actions.push({ type: "showOnly", status: (show[1] ?? show[2]) as "hold" | "review" | "pass" | "all" });
-  const dec = t.match(/\b(pay|approve|hold|query)\b\s+(?:the\s+)?([a-z][a-z ]{2,30}?)(?:\s+invoice|\s*$|[,.])/);
-  if (dec && !show && !/\baudit\b/.test(dec[2])) actions.push({ type: "decide", supplier: dec[2].trim(), decision: dec[1] === "approve" ? "pay" : (dec[1] as "pay" | "hold" | "query") });
-  // "invoice from X, 400 boxes at 38.5, 18 percent"
-  const from = text.match(/(?:invoice|bill)\s+(?:from|of|by)\s+([A-Za-z][A-Za-z &.]{2,40}?)(?:,|\s+for|\s+\d)/i);
-  const item = t.match(/(\d[\d,.]*)\s+([a-z][a-z -]{1,30}?)\s+(?:at|@|rate)\s*(?:rs\.?|rupees|₹)?\s*([\d,.]+)/);
-  if (from && item) {
-    const rate = t.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)/);
+  // English order: "hold Deccan Steel invoice"
+  const dec = t.match(/\b(pay|approve|hold|query)\b\s+(?:the\s+)?([a-z][a-z ]{2,30}?)(?:\s+invoice|\s+bill|\s*$|[,.])/);
+  // Hindi order: "vista ka bil hold karo", "dekkan stil ka pement kar do", "ganga se kveri karo"
+  const hdec = t.match(/([a-z][a-z ]{1,30}?)\s+(?:ka|ki|ke|vala|wala|vale|wale|vali|wali|se)\s+(?:(?:bil+|invois|invoice)\s+)?(pay|pe|pement|payment|bhugtan|approve|apruv|hold|rok|roko|query|kveri|kvery|sudhar|sudharo)\b/);
+  if (hdec && !show) actions.push({ type: "decide", supplier: titleCase(hdec[1].replace(/^(aur|and|phir)\s+/, "").trim()), decision: DECISION[hdec[2]] });
+  else if (dec && !show && !/\baudit\b/.test(dec[2]) && !/^(karo|kar|kar do|kijiye|karna|karen)$/.test(dec[2].trim())) actions.push({ type: "decide", supplier: dec[2].trim(), decision: DECISION[dec[1]] });
+  // "invoice from X, 400 boxes at 38.5, 18 percent" or "X ka bil, 300 boks, 64 rupaye, 18 pratishat"
+  const from = latin.match(/(?:invoice|bill)\s+(?:from|of|by)\s+([A-Za-z][A-Za-z &.]{2,40}?)(?:,|\s+for|\s+\d)/i) ?? t.match(/([a-z][a-z &.]{2,40}?)\s+(?:ka|ki|ke)\s+(?:bil+|invois|invoice)\b/);
+  const item =
+    t.match(/(\d[\d,.]*)\s+([a-z][a-z -]{1,30}?)\s+(?:at|@|rate)\s*(?:rs\.?|rupees|₹)?\s*([\d,.]+)/) ??
+    t.match(/(\d[\d,.]*)\s+([a-z][a-z -]{1,20}?)[,\s]+(?:[a-z]+\s+)?(?:₹\s*)?([\d,.]+)\s*(?:rupaye|rupaya|rupees|rupee|rs)\b/);
+  if (from && item && !actions.some((a) => a.type === "decide")) {
+    const rate = t.match(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat|pratisat|parsent|parasent|pratishata)/);
     actions.push({
       type: "addInvoice",
-      invoice: { supplierName: from[1].trim(), supplierGstin: gst && !/\b(my|mera)\b/.test(t) ? gst[1] : null, invoiceNumber: null, invoiceDate: null, placeOfSupply: null, items: [{ description: item[2].trim(), quantity: num(item[1]), unitPrice: num(item[3]), gstRate: rate ? Number(rate[1]) : null, hsn: null }], taxType: /\bigst\b/.test(t) ? "IGST" : /\bcgst|sgst\b/.test(t) ? "CGST+SGST" : null, bankAccount: null },
+      invoice: { supplierName: titleCase(from[1].trim()), supplierGstin: gst && !/\b(my|mera)\b/.test(t) ? gst[1] : null, invoiceNumber: null, invoiceDate: null, placeOfSupply: null, items: [{ description: item[2].trim(), quantity: num(item[1]), unitPrice: num(item[3]), gstRate: rate ? Number(rate[1]) : null, hsn: null }], taxType: /\bigst\b/.test(t) ? "IGST" : /\bcgst|sgst\b/.test(t) ? "CGST+SGST" : null, bankAccount: null },
     });
   }
-  if (/\b(audit|check|jaanch|janch)\b/.test(t) && !actions.some((a) => a.type === "decide")) actions.push({ type: "runAudit" });
-  const reply = actions.length ? `I understood: ${actions.map(describeAction).join("; ")}.` : "Sorry, I didn't catch an action. Try “load samples” or “audit”.";
+  if (/\b(audit|odit|check|chek|jaanch|janch|jach)\b/.test(t) && !actions.some((a) => a.type === "decide")) actions.push({ type: "runAudit" });
+  const L = hindi ? "hi" : "en";
+  const reply = actions.length
+    ? hindi
+      ? `मैंने समझा: ${actions.map((a) => describeAction(a, L)).join("; ")}। ठीक हो तो पुष्टि करें।`
+      : `I understood: ${actions.map((a) => describeAction(a)).join("; ")}.`
+    : hindi
+      ? "माफ़ कीजिए, कोई काम समझ नहीं आया। “सैंपल लोड करो” या “ऑडिट करो” बोलकर देखें।"
+      : "Sorry, I didn't catch an action. Try “load samples” or “audit”.";
   return { actions, reply, by: "rules" };
 }
 
-export function describeAction(a: Action): string {
+const STATUS_HI: Record<string, string> = { hold: "होल्ड", review: "रिव्यू", pass: "पास" };
+
+export function describeAction(a: Action, lang: "en" | "hi" = "en"): string {
+  if (lang === "hi")
+    switch (a.type) {
+      case "addInvoice":
+        return `${a.invoice.supplierName ?? "बिना नाम के सप्लायर"} का बिल जोड़ना (${a.invoice.items.length} आइटम)`;
+      case "runAudit":
+        return "ऑडिट चलाना";
+      case "loadSamples":
+        return "सैंपल बिल लोड करना";
+      case "clearInvoices":
+        return "सारे बिल हटाना";
+      case "setApprovalLimit":
+        return `अप्रूवल लिमिट ₹${a.value.toLocaleString("en-IN")} करना`;
+      case "setGstin":
+        return `आपका GSTIN ${a.value} करना`;
+      case "decide":
+        return a.decision === "pay" ? `${a.supplier} का बिल पेमेंट के लिए मंज़ूर करना` : a.decision === "hold" ? `${a.supplier} का बिल होल्ड करना` : `${a.supplier} से बिल ठीक करवाना`;
+      case "showOnly":
+        return a.status === "all" ? "सारे बिल दिखाना" : `सिर्फ़ “${STATUS_HI[a.status]}” वाले बिल दिखाना`;
+    }
   switch (a.type) {
     case "addInvoice":
       return `add an invoice from ${a.invoice.supplierName ?? "an unnamed supplier"} (${a.invoice.items.length} item${a.invoice.items.length === 1 ? "" : "s"})`;

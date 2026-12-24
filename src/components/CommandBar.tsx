@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { getState } from "../store";
 import { Microphone, MicrophoneSlash, PaperPlaneRight, Check, X, SpeakerHigh, SpeakerSlash, Sparkle } from "@phosphor-icons/react";
+import { hasDevanagari } from "../../lib/hindi";
 import { describeAction, parseCommandFallback, type Action, type ClerkReply } from "../../lib/assist-shared";
 import { say, useSpeech } from "../lib/voice";
 
@@ -9,15 +10,17 @@ const EXAMPLES = [
   "Invoice from Kaveri Packaging, 300 boxes at 64 rupees, 18 percent, CGST SGST",
   "Approval limit 50 thousand",
   "Sirf hold wale dikhao",
+  "कावेरी का बिल, तीन सौ बॉक्स, चौंसठ रुपये, 18 प्रतिशत",
+  "विस्टा का बिल होल्ड करो",
 ];
 
-async function askClerk(text: string): Promise<ClerkReply> {
+async function askClerk(text: string, lang: "en" | "hi"): Promise<ClerkReply> {
   try {
-    const r = await fetch("/api/assist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task: "clerk", text }) });
+    const r = await fetch("/api/assist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task: "clerk", text, lang }) });
     if (!r.ok) throw new Error(String(r.status));
     return (await r.json()) as ClerkReply;
   } catch {
-    return parseCommandFallback(text); // offline or server down: rules still work
+    return parseCommandFallback(text, lang); // offline or server down: rules still work
   }
 }
 
@@ -35,10 +38,10 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
   async function submit(said: string) {
     if (!said.trim()) return;
     setThinking(true);
-    const reply = await askClerk(said.trim());
+    const reply = await askClerk(said.trim(), lang === "hi-IN" || hasDevanagari(said) ? "hi" : "en");
     setThinking(false);
     setProposal({ said: said.trim(), reply, keep: reply.actions.map(() => true) });
-    if (voiceOn) say(reply.reply, lang);
+    if (voiceOn) say(reply.reply, hasDevanagari(reply.reply) ? "hi-IN" : lang);
     setText("");
   }
   const speech = useSpeech(lang, (t) => submit(t));
@@ -83,7 +86,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
           <label htmlFor="cmd" className="sr-only">
             Command
           </label>
-          <input id="cmd" value={speech.listening ? speech.interim : text} onChange={(e) => setText(e.target.value)} placeholder={speech.listening ? "Listening…" : speech.supported ? "Say or type: “invoice from Kaveri, 300 boxes at 64, 18 percent”" : "Type a command or read out an invoice"} disabled={busy || speech.listening} />
+          <input id="cmd" value={speech.listening ? speech.interim : text} onChange={(e) => setText(e.target.value)} placeholder={speech.listening ? (lang === "hi-IN" ? "सुन रहा हूँ…" : "Listening…") : lang === "hi-IN" ? "बोलें या लिखें: “कावेरी का बिल, 300 बॉक्स, 64 रुपये, 18 प्रतिशत”" : speech.supported ? "Say or type: “invoice from Kaveri, 300 boxes at 64, 18 percent”" : "Type a command or read out an invoice"} disabled={busy || speech.listening} />
           <button type="submit" className="send" aria-label="Send" disabled={busy || !text.trim() || thinking}>
             <PaperPlaneRight size={18} weight="fill" />
           </button>
@@ -126,7 +129,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
                 <li key={i}>
                   <label className="keep">
                     <input type="checkbox" checked={proposal.keep[i]} onChange={(e) => setProposal({ ...proposal, keep: proposal.keep.map((k, j) => (j === i ? e.target.checked : k)) })} />
-                    {describeAction(a)}
+                    {describeAction(a, hasDevanagari(proposal.reply.reply) ? "hi" : "en")}
                   </label>
                   {a.type === "addInvoice" && (
                     <div className="spoken">

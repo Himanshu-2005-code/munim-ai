@@ -37,14 +37,14 @@ Turn what they said into actions. Never invent numbers they did not say; use nul
 - "approval limit 50 thousand" → setApprovalLimit. "my GSTIN is ..." → setGstin.
 - "pay Kaveri", "hold Deccan", "query Ganga" → decide.
 - "show holds", "sirf hold wale dikhao" → showOnly.
-Reply with one short sentence in the user's language saying what you understood. The user will confirm before anything happens.`;
+Reply with one short sentence saying what you understood. If the user spoke Hindi or Hinglish (or the app is in Hindi mode), write the reply in simple Hindi in Devanagari script; otherwise in English. Supplier names in actions stay in Latin letters (e.g. "Kaveri Packaging"). The user will confirm before anything happens.`;
 
-export async function clerk(text: string, models?: { primary: Model; fallback: Model }): Promise<ClerkReply> {
+export async function clerk(text: string, models?: { primary: Model; fallback: Model }, lang: "en" | "hi" = "en"): Promise<ClerkReply> {
   const res = await withFallback(async (model) => {
-    const r = await generateText({ model, system: CLERK_SYSTEM, prompt: text.slice(0, 2000), output: Output.object({ schema: ClerkReplySchema }), abortSignal: AbortSignal.timeout(25_000), maxRetries: 0 });
+    const r = await generateText({ model, system: CLERK_SYSTEM, prompt: (lang === "hi" ? "[App is in Hindi mode]\n" : "") + text.slice(0, 2000), output: Output.object({ schema: ClerkReplySchema }), abortSignal: AbortSignal.timeout(25_000), maxRetries: 0 });
     return r.output as z.infer<typeof ClerkReplySchema>;
   }, models);
-  return res ? { ...res.value, by: res.model } : parseCommandFallback(text);
+  return res ? { ...res.value, by: res.model } : parseCommandFallback(text, lang);
 }
 
 const DraftSchema = z.object({ subject: z.string(), body: z.string() });

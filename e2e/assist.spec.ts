@@ -76,3 +76,24 @@ test("voice-style decision opens the invoice with the right confirmation", async
   await expect(page).toHaveURL(/#\/inbox\//);
   await expect(page.getByRole("dialog", { name: "Put this invoice on hold?" })).toBeVisible();
 });
+
+test("Hindi: a Devanagari command is understood, answered in Hindi, and opens the invoice", async ({ page }) => {
+  await runDemo(page);
+  await page.getByRole("button", { name: "Talk to Parakh" }).click();
+  await page.getByRole("textbox", { name: "Command" }).fill("विस्टा का बिल होल्ड करो");
+  await page.getByRole("button", { name: "Send" }).click();
+  const card = page.getByRole("dialog", { name: "Confirm what Parakh understood" });
+  await expect(card).toContainText("मैंने समझा");
+  await expect(card).toContainText("Vista का बिल होल्ड करना");
+  await card.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("dialog", { name: "Put this invoice on hold?" })).toBeVisible();
+});
+
+test("Hindi: a spoken invoice with Hindi numbers becomes editable fields", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Talk to Parakh" }).click();
+  await page.getByRole("button", { name: /कावेरी का बिल/ }).click();
+  const card = page.getByRole("dialog", { name: "Confirm what Parakh understood" });
+  await expect(card.getByLabel("Supplier")).toHaveValue("Kaveri");
+  await expect(card.getByLabel("Qty")).toHaveValue("300");
+});
