@@ -190,7 +190,7 @@ export function groupFindings(list: Finding[]): Finding[] {
   return out;
 }
 
-function FindingItem({ f, extra }: { f: Finding; extra?: React.ReactNode }) {
+export function FindingItem({ f, extra }: { f: Finding; extra?: React.ReactNode }) {
   return (
     <li className={`finding sev-${f.severity}`}>
       <div className="f-top">
@@ -221,7 +221,7 @@ function FindingItem({ f, extra }: { f: Finding; extra?: React.ReactNode }) {
   );
 }
 
-function Extracted({ inv }: { inv: Invoice }) {
+export function Extracted({ inv }: { inv: Invoice }) {
   return (
     <div className="extracted">
       <dl>

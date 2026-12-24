@@ -1,0 +1,603 @@
+import { useState } from "react";
+import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, Brain, ArrowsClockwise, ShieldCheck, Warning, Storefront, SealCheck } from "@phosphor-icons/react";
+import { addFiles, addSamples, decide, forgetMemory, navigate, removeDoc, resetDemo, runAudit, setProfile, setRequest, stopAudit, useStore, bankKey } from "../store";
+import { SAMPLES } from "../../lib/samples";
+import { validateGstin } from "../../lib/gst";
+import { inr, reportMarkdown, saveFile } from "../lib/client";
+import { AGENTS, AgentIcon } from "../components/AgentIcon";
+import { Trace } from "../components/Trace";
+import { DecisionBar, decisionsCsv } from "../components/Decide";
+import { VerdictStamp } from "../components/Results";
+import { HowItWorks } from "../components/HowItWorks";
+import { StatusPill } from "./Inbox";
+import type { AgentName } from "../../lib/schema";
+
+/* ---------------- Audit room ---------------- */
+export function AuditRoom() {
+  const docs = useStore((s) => s.docs);
+  const events = useStore((s) => s.events);
+  const phase = useStore((s) => s.phase);
+  const error = useStore((s) => s.error);
+  const audits = useStore((s) => s.audits);
+  const [drag, setDrag] = useState(false);
+  const model = events.find((e) => e.type === "run");
+  const startedAt = model?.at ?? null;
+  const active = new Set<AgentName>(),
+    did = new Set<AgentName>();
+  for (const e of events) if (e.type === "agent") (e.status === "done" ? did : active).add(e.agent);
+  const report = events.find((e) => e.type === "report");
+  const kb = Math.round(docs.reduce((a, d) => a + d.size, 0) / 1024);
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Audit room</h1>
+          <p className="sub">Add invoices, then watch the agents work. Every step and tool call is shown.</p>
+        </div>
+        {phase === "running" ? (
+          <button className="primary" onClick={stopAudit}>
+            <Stop size={18} weight="fill" aria-hidden="true" /> Stop
+          </button>
+        ) : (
+          <button className="primary" onClick={() => runAudit()} disabled={!docs.length}>
+            <Play size={18} weight="fill" aria-hidden="true" /> Run audit{docs.length ? ` (${docs.length})` : ""}
+          </button>
+        )}
+      </div>
+      <div className="desk">
+        <section className="ledger-sheet" aria-label="Documents">
+          <h2>Documents</h2>
+          <label
+            className={`drop ${drag ? "over" : ""}`}
+            onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              addFiles(e.dataTransfer.files);
+            }}
+          >
+            <UploadSimple size={26} weight="duotone" aria-hidden="true" />
+            <span>
+              <b>Drop PDFs or phone photos of invoices</b>
+              <small>Or click to choose · up to 10 · 3.8 MB in total</small>
+            </span>
+            <input type="file" multiple accept="application/pdf,image/*,text/plain" onChange={(e) => e.target.files && addFiles(e.target.files)} />
+          </label>
+          <button className="sample-btn" onClick={addSamples} disabled={phase === "running"}>
+            <Lightning size={18} weight="fill" aria-hidden="true" /> Load the 9 sample invoices (with planted problems)
+          </button>
+          {docs.length > 0 && (
+            <ul className="doc-list">
+              {docs.map((d, i) => {
+                const s = SAMPLES.find((x) => x.id === d.id);
+                return (
+                  <li key={d.id}>
+                    <span className="ln">{String(i + 1).padStart(2, "0")}</span>
+                    {d.id.startsWith("v") ? <Microphone size={18} weight="duotone" aria-hidden="true" /> : <FilePdf size={18} weight="duotone" aria-hidden="true" />}
+                    <span className="dn">
+                      {s ? (
+                        <a href={`/samples/${s.file}`} target="_blank" rel="noreferrer">
+                          {s.title}
+                        </a>
+                      ) : (
+                        <span className="dname">{d.name}</span>
+                      )}
+                      {s && <small>Planted: {s.plant}</small>}
+                    </span>
+                    <button className="icon" aria-label={`Remove ${d.name}`} onClick={() => removeDoc(d.id)} disabled={phase === "running"}>
+                      <Trash size={16} aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {docs.length > 0 && <p className="meta">{kb} KB · {docs.length} document{docs.length === 1 ? "" : "s"}</p>}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </section>
+        <section className="room" aria-label="Agent room">
+          <div className="room-head">
+            <h2>Agents</h2>
+            {model && model.type === "run" && <span className="model">{model.model}</span>}
+          </div>
+          <ul className="crew">
+            {(Object.keys(AGENTS) as AgentName[]).map((a) => (
+              <li key={a} className={`${active.has(a) && phase === "running" && !did.has(a) ? "busy" : ""} ${did.has(a) ? "did" : ""}`}>
+                <AgentIcon name={a} size={22} />
+                <span>
+                  <b>{a}</b>
+                  <small>{AGENTS[a].kind === "code" ? "code" : "AI"}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Trace events={events} startedAt={startedAt} />
+          {report && report.type === "report" && phase === "done" && (
+            <div className="room-done">
+              <VerdictStamp verdict={report.report.verdict} />
+              <div>
+                <b>{report.report.headline}</b>
+                <div className="room-links">
+                  <button className="primary small" onClick={() => navigate("/approvals")}>
+                    Review decisions <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                  <button className="ghost small" onClick={() => navigate(`/reports/${audits.at(-1)?.id ?? ""}`)}>
+                    Audit memo
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+      <HowItWorks />
+    </div>
+  );
+}
+
+/* ---------------- Approvals queue ---------------- */
+export function Approvals() {
+  const invoices = useStore((s) => s.invoices);
+  const decisions = useStore((s) => s.decisions);
+  const profile = useStore((s) => s.profile);
+  const request = useStore((s) => s.request);
+  const open = invoices.filter((r) => r.status !== "pass" && !decisions.some((d) => d.key === r.id)).sort((a, b) => (a.status === b.status ? 0 : a.status === "hold" ? -1 : 1));
+  const ready = invoices.filter((r) => r.status === "pass" && !decisions.some((d) => d.key === r.id));
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Approvals</h1>
+          <p className="sub">Exceptions first. Paying anything Munim flagged needs a reason, and every decision is logged.</p>
+        </div>
+      </div>
+      {!invoices.length ? (
+        <div className="empty-state">
+          <SealCheck size={48} weight="duotone" aria-hidden="true" />
+          <h2>Nothing to approve yet</h2>
+          <p>Run an audit to fill this queue.</p>
+          <button className="primary" onClick={() => navigate("/audit")}>
+            Start an audit
+          </button>
+        </div>
+      ) : (
+        <>
+          <h2 className="qh">
+            Needs your decision <em>{open.length}</em>
+          </h2>
+          {open.length === 0 && <p className="ok-note">All flagged invoices have a decision.</p>}
+          <div className="queue">
+            {open.map((r) => {
+              const top = r.findings.filter((f) => f.severity !== "info").slice(0, 3);
+              return (
+                <article key={r.id} className={`qcard st-${r.status}`}>
+                  <header>
+                    <StatusPill s={r.status} />
+                    <button className="link-plain qtitle" onClick={() => navigate(`/inbox/${encodeURIComponent(r.id)}`)}>
+                      {r.invoice.supplier.name}
+                    </button>
+                    <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
+                  </header>
+                  <p className="sub">
+                    {r.invoice.invoiceNumber} · {r.invoice.invoiceDate}
+                  </p>
+                  <ul className="qissues">
+                    {top.map((f, i) => (
+                      <li key={i} className={`sev-${f.severity}`}>
+                        {f.severity === "error" ? <Warning size={14} weight="fill" aria-hidden="true" /> : <ShieldCheck size={14} weight="fill" aria-hidden="true" />} {f.title}
+                      </li>
+                    ))}
+                  </ul>
+                  <DecisionBar id={r.id} label={r.label} inv={r.invoice} status={r.status} findings={r.findings} current={undefined} from={profile.name ?? "Accounts team"} onDecide={decide} openRequest={request?.id === r.id ? request.kind : null} clearRequest={() => setRequest(null)} />
+                </article>
+              );
+            })}
+          </div>
+          {ready.length > 0 && (
+            <>
+              <h2 className="qh">
+                Passed, ready to approve <em>{ready.length}</em>
+              </h2>
+              <div className="queue">
+                {ready.map((r) => (
+                  <article key={r.id} className="qcard st-pass">
+                    <header>
+                      <StatusPill s="pass" />
+                      <button className="link-plain qtitle" onClick={() => navigate(`/inbox/${encodeURIComponent(r.id)}`)}>
+                        {r.invoice.supplier.name}
+                      </button>
+                      <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
+                    </header>
+                    <p className="sub">{r.invoice.invoiceNumber} · no problems found</p>
+                    <DecisionBar id={r.id} label={r.label} inv={r.invoice} status="pass" findings={r.findings} current={undefined} from={profile.name ?? "Accounts team"} onDecide={decide} />
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Suppliers ---------------- */
+export function Suppliers() {
+  const memory = useStore((s) => s.memory);
+  const invoices = useStore((s) => s.invoices);
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Suppliers</h1>
+          <p className="sub">What Munim remembers about each supplier. Used to catch changed bank accounts and unusual bills.</p>
+        </div>
+      </div>
+      {!memory.length ? (
+        <div className="empty-state">
+          <Storefront size={48} weight="duotone" aria-hidden="true" />
+          <h2>No suppliers yet</h2>
+          <p>Munim learns suppliers from your audits.</p>
+        </div>
+      ) : (
+        <div className="table-card" tabIndex={0} role="region" aria-label="Table">
+          <table className="itable">
+            <thead>
+              <tr>
+                <th>Supplier</th>
+                <th>GSTIN</th>
+                <th className="num">Invoices</th>
+                <th className="num">Billed</th>
+                <th>Bank account</th>
+                <th>Open issues</th>
+              </tr>
+            </thead>
+            <tbody>
+              {memory.map((m) => {
+                const v = validateGstin(m.gstin);
+                const recs = invoices.filter((r) => r.invoice.supplier.gstin?.toUpperCase() === m.gstin);
+                const issues = recs.filter((r) => r.status === "hold").length;
+                return (
+                  <tr key={m.gstin} className="clickable" onClick={() => navigate(`/suppliers/${m.gstin}`)}>
+                    <td>
+                      <b>{m.name}</b>
+                      <small>{v.state ?? ""}</small>
+                    </td>
+                    <td className="mono">
+                      {m.gstin} {v.valid ? <CheckCircle size={14} weight="fill" className="okc" aria-label="valid GSTIN" /> : <Warning size={14} weight="fill" className="badc" aria-label="invalid GSTIN" />}
+                    </td>
+                    <td className="num">{m.invoices}</td>
+                    <td className="num">{inr(m.totalBilled)}</td>
+                    <td className="mono">…{(m.bankAccount ?? "").slice(-4) || "—"}</td>
+                    <td>{issues ? <span className="issues i-hold">{issues} on hold</span> : <span className="muted">None</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SupplierDetail({ gstin }: { gstin: string }) {
+  const memory = useStore((s) => s.memory);
+  const invoices = useStore((s) => s.invoices);
+  const confirmed = useStore((s) => s.confirmedBanks);
+  const m = memory.find((x) => x.gstin === gstin);
+  const recs = invoices.filter((r) => r.invoice.supplier.gstin?.toUpperCase() === gstin);
+  const v = validateGstin(gstin);
+  const accounts = [...new Set(recs.map((r) => r.invoice.bankAccount).filter(Boolean))] as string[];
+  return (
+    <div className="page">
+      <button className="ghost small" onClick={() => navigate("/suppliers")}>
+        ← Suppliers
+      </button>
+      <div className="page-head">
+        <div>
+          <h1>{m?.name ?? recs[0]?.invoice.supplier.name ?? gstin}</h1>
+          <p className="sub mono">
+            {gstin} · {v.state} · {v.entity}
+          </p>
+        </div>
+      </div>
+      <div className="kpis">
+        <div className="kpi">
+          <span className="kv">{m?.invoices ?? recs.length}</span>
+          <span className="kl">Invoices seen</span>
+        </div>
+        <div className="kpi">
+          <span className="kv">{inr(m?.totalBilled ?? 0)}</span>
+          <span className="kl">Total billed</span>
+        </div>
+        <div className="kpi">
+          <span className="kv mono">…{(m?.bankAccount ?? "").slice(-4) || "—"}</span>
+          <span className="kl">Trusted bank account</span>
+        </div>
+        <div className="kpi">
+          <span className="kv">{v.valid ? "Valid" : "Invalid"}</span>
+          <span className="kl">GSTIN check</span>
+        </div>
+      </div>
+      {accounts.length > 1 && (
+        <section className="panel warn-panel">
+          <h2>
+            <Warning size={20} weight="fill" aria-hidden="true" /> More than one bank account
+          </h2>
+          <ul>
+            {accounts.map((a) => (
+              <li key={a} className="mono">
+                …{a.slice(-4)} {a === m?.bankAccount ? "(trusted)" : confirmed.some((c) => c.endsWith(a.replace(/\D/g, ""))) ? "(verified by you)" : "(not verified)"}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section className="panel">
+        <h2>Invoices</h2>
+        <ul className="srows">
+          {recs.map((r) => (
+            <li key={r.id}>
+              <StatusPill s={r.status} />
+              <button className="link-plain" onClick={() => navigate(`/inbox/${encodeURIComponent(r.id)}`)}>
+                {r.invoice.invoiceNumber} · {r.invoice.invoiceDate}
+              </button>
+              <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
+              <span className="mono muted">bank …{(r.invoice.bankAccount ?? "").slice(-4) || "—"}{confirmed.includes(bankKey(r.invoice)) ? " ✓" : ""}</span>
+            </li>
+          ))}
+          {!recs.length && <li className="muted">Known from earlier records only.</li>}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+/* ---------------- Reports ---------------- */
+export function Reports() {
+  const audits = useStore((s) => s.audits);
+  const decisions = useStore((s) => s.decisions);
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Reports</h1>
+          <p className="sub">Audit memos and the full decision log.</p>
+        </div>
+      </div>
+      <section className="panel">
+        <h2>Audit runs</h2>
+        {!audits.length ? (
+          <p className="muted">No audits yet.</p>
+        ) : (
+          <div className="table-card flat" tabIndex={0} role="region" aria-label="Table">
+            <table className="itable">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Verdict</th>
+                  <th className="num">Invoices</th>
+                  <th className="num">ITC at risk</th>
+                  <th className="num">Time</th>
+                  <th className="num">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...audits].reverse().map((a) => (
+                  <tr key={a.id} className="clickable" onClick={() => navigate(`/reports/${a.id}`)}>
+                    <td>{new Date(a.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
+                    <td>
+                      <span className={`pill p-${a.report.verdict === "clear" ? "pass" : a.report.verdict}`}>{a.report.verdict.toUpperCase()}</span>
+                    </td>
+                    <td className="num">{a.report.perInvoice.length}</td>
+                    <td className="num">{inr(a.report.itcAtRisk)}</td>
+                    <td className="num">{(a.durationMs / 1000).toFixed(1)}s</td>
+                    <td className="num">${a.report.usage.costUsd.toFixed(4)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Decision log</h2>
+          <button className="ghost small" disabled={!decisions.length} onClick={() => saveFile("munim-decisions.csv", decisionsCsv(decisions), "text/csv")}>
+            <DownloadSimple size={16} aria-hidden="true" /> Export CSV
+          </button>
+        </div>
+        {!decisions.length ? (
+          <p className="muted">Approvals, queries and holds appear here with time and reason.</p>
+        ) : (
+          <div className="table-card flat" tabIndex={0} role="region" aria-label="Table">
+            <table className="itable log-table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>Supplier</th>
+                  <th>Invoice</th>
+                  <th className="num">Amount</th>
+                  <th>Munim said</th>
+                  <th>Decision</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...decisions].reverse().map((d) => (
+                  <tr key={d.key + d.at}>
+                    <td>{new Date(d.at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td>
+                    <td>{d.supplier}</td>
+                    <td>{d.number}</td>
+                    <td className="num">{inr(d.amount)}</td>
+                    <td>
+                      <span className={`pill p-${d.auditStatus}`}>{d.auditStatus}</span>
+                    </td>
+                    <td>
+                      <span className={`dchip d-${d.decision}`}>{d.decision === "pay" ? "Approved" : d.decision === "query" ? "Queried" : "Held"}</span>
+                    </td>
+                    <td>{d.reason ?? ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function ReportDetail({ id }: { id: string }) {
+  const audit = useStore((s) => s.audits.find((a) => a.id === id));
+  const invoices = useStore((s) => s.invoices);
+  if (!audit)
+    return (
+      <div className="page">
+        <p>Report not found.</p>
+        <button className="ghost" onClick={() => navigate("/reports")}>
+          Back to reports
+        </button>
+      </div>
+    );
+  const recs = invoices.filter((r) => r.auditId === id);
+  const r = audit.report;
+  const md = () => reportMarkdown(r, recs.flatMap((x) => x.findings), Object.fromEntries(recs.map((x) => [x.label, x.invoice])));
+  return (
+    <div className="page memo-page">
+      <div className="detail-nav no-print">
+        <button className="ghost small" onClick={() => navigate("/reports")}>
+          ← Reports
+        </button>
+        <span className="spacer" />
+        <button
+          className="ghost small"
+          onClick={() => saveFile(`munim-audit-${id}.md`, md(), "text/markdown")}
+        >
+          <DownloadSimple size={16} aria-hidden="true" /> Download memo
+        </button>
+        <button className="ghost small" onClick={() => window.print()}>
+          <Printer size={16} aria-hidden="true" /> Print
+        </button>
+      </div>
+      <article className="memo">
+        <header className="memo-head">
+          <VerdictStamp verdict={r.verdict} />
+          <div>
+            <p className="eyebrowless">Audit {id} · {new Date(audit.at).toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" })}</p>
+            <h1>{r.headline}</h1>
+            <p>{r.summary}</p>
+          </div>
+        </header>
+        <dl className="figures">
+          <div>
+            <dt>Input tax credit at risk</dt>
+            <dd className="risk">{inr(r.itcAtRisk)}</dd>
+          </div>
+          <div>
+            <dt>Invoices</dt>
+            <dd>
+              {r.perInvoice.filter((p) => p.status === "hold").length} hold · {r.perInvoice.filter((p) => p.status === "review").length} review · {r.perInvoice.filter((p) => p.status === "pass").length} pass
+            </dd>
+          </div>
+          <div>
+            <dt>Run</dt>
+            <dd>
+              {(audit.durationMs / 1000).toFixed(1)}s · {r.usage.calls} model calls · ${r.usage.costUsd.toFixed(4)}
+            </dd>
+          </div>
+        </dl>
+        {r.actions.length > 0 && (
+          <>
+            <h2>Do this next</h2>
+            <ol>
+              {r.actions.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ol>
+          </>
+        )}
+        <h2>Invoices</h2>
+        <ul className="srows">
+          {r.perInvoice.map((p) => {
+            const rec = recs.find((x) => x.label === p.invoice);
+            return (
+              <li key={p.invoice}>
+                <StatusPill s={p.status} />
+                <button className="link-plain" onClick={() => rec && navigate(`/inbox/${encodeURIComponent(rec.id)}`)}>
+                  {rec?.invoice.supplier.name ?? p.invoice} · {rec?.invoice.invoiceNumber}
+                </button>
+                <span className="muted">{p.reason}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="muted small">Model: {audit.model}</p>
+      </article>
+    </div>
+  );
+}
+
+/* ---------------- Settings ---------------- */
+export function Settings() {
+  const profile = useStore((s) => s.profile);
+  const memory = useStore((s) => s.memory);
+  const audits = useStore((s) => s.audits);
+  const g = profile.gstin ? validateGstin(profile.gstin) : null;
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Settings</h1>
+          <p className="sub">Your business, approval rules and what Munim remembers.</p>
+        </div>
+      </div>
+      <div className="grid2">
+        <section className="panel form">
+          <h2>Business</h2>
+          <label>
+            Business name
+            <input value={profile.name ?? ""} onChange={(e) => setProfile({ name: e.target.value })} />
+          </label>
+          <label>
+            Your GSTIN
+            <input className="mono" value={profile.gstin ?? ""} onChange={(e) => setProfile({ gstin: e.target.value.toUpperCase().trim() })} />
+            {g && <small className={g.valid ? "okc" : "badc"}>{g.valid ? `Valid · ${g.state} · ${g.entity}` : g.problems[0]}</small>}
+          </label>
+          <label>
+            Approval limit (₹)
+            <input type="number" value={profile.approvalLimit ?? ""} onChange={(e) => setProfile({ approvalLimit: Number(e.target.value) || undefined })} />
+            <small>Bills split to stay just under this are flagged.</small>
+          </label>
+        </section>
+        <section className="panel">
+          <h2>
+            <Brain size={20} weight="duotone" aria-hidden="true" /> Memory and data
+          </h2>
+          <p>
+            Munim remembers <b>{memory.length}</b> supplier{memory.length === 1 ? "" : "s"}. Everything is stored only in this browser. A changed bank account is never learned without your confirmation.
+          </p>
+          <div className="btn-row">
+            <button className="ghost" onClick={() => navigate("/suppliers")}>
+              <Storefront size={16} aria-hidden="true" /> View suppliers
+            </button>
+            <button className="ghost" onClick={forgetMemory}>
+              <Trash size={16} aria-hidden="true" /> Forget suppliers
+            </button>
+            <button className="ghost danger" onClick={resetDemo}>
+              <ArrowsClockwise size={16} aria-hidden="true" /> Reset to demo
+            </button>
+          </div>
+          <h2>AI models</h2>
+          <p className="muted">{audits.at(-1)?.model ?? "Shown after the first audit."}</p>
+        </section>
+      </div>
+    </div>
+  );
+}

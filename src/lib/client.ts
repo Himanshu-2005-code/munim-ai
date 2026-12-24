@@ -155,3 +155,17 @@ export function reportMarkdown(report: Report, findings: Finding[], extracted: R
   lines.push("## Next steps", "", ...report.actions.map((a) => `1. ${a}`), "", `_${report.usage.calls} model calls, ${report.usage.inputTokens + report.usage.outputTokens} tokens, about $${report.usage.costUsd.toFixed(4)}._`);
   return lines.join("\n");
 }
+
+/** Save text as a file. The link is attached to the page so mobile browsers start the download too. */
+export function saveFile(name: string, text: string, type: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(a.href);
+    a.remove();
+  }, 2000);
+}

@@ -1,59 +1,93 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "./fixture";
+import { expect, runDemo, test } from "./fixture";
 
-test("demo audit: samples in, agents run, verdict and evidence out", async ({ page }) => {
+
+test("overview demo button runs the whole audit in the audit room", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /Load the 9 sample invoices/ }).click();
-  await expect(page.locator(".doc-list li")).toHaveCount(9);
-  await page.getByRole("button", { name: /Audit 9 invoices/ }).click();
-  await expect(page.getByLabel("Verdict: HOLD")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: /Run the demo audit/ }).click();
+  await expect(page).toHaveURL(/#\/audit/);
+  await expect(page.getByLabel("Verdict: HOLD").first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".trace-row").first()).toBeVisible();
   await expect(page.locator(".tool-btn").first()).toBeVisible();
-  const report = page.locator(".report");
-  await expect(report.getByText("CGST + SGST charged on an inter-state supply").first()).toBeVisible();
-  await expect(report.getByText(/bank account has changed/).first()).toBeVisible();
-  await expect(report.getByText("Duplicate invoice").first()).toBeVisible();
-  await expect(report.getByText("Not a tax invoice").first()).toBeVisible();
-  await expect(report.getByText("Verified by rule").first()).toBeVisible();
-  await expect(report.locator(".row.st-pass")).toHaveCount(1);
+  await page.goto("/");
+  await expect(page.locator(".kpi").first()).toBeVisible();
+  await expect(page.locator(".bars li").first()).toBeVisible();
 });
 
-test("memory learns suppliers but not a changed bank account", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: /Load the 9 sample invoices/ }).click();
-  await page.getByRole("button", { name: /Audit 9 invoices/ }).click();
-  await expect(page.getByLabel("Verdict: HOLD")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: /Your business|Settings/ }).click();
-  const kaveri = page.locator(".memory li", { hasText: "Kaveri" });
+test("inbox lists every invoice; filters and the split view show the evidence", async ({ page }) => {
+  await runDemo(page);
+  await page.goto("/#/inbox");
+  await expect(page.locator(".itable tbody tr")).toHaveCount(9);
+  await page.getByRole("tab", { name: /Hold/ }).click();
+  await expect(page).toHaveURL(/status=hold/);
+  const holds = await page.locator(".itable tbody tr").count();
+  expect(holds).toBeGreaterThan(3);
+  await page.locator(".itable tbody tr", { hasText: "Deccan Steel" }).click();
+  await expect(page.getByRole("heading", { name: /Deccan Steel/ })).toBeVisible();
+  await expect(page.locator(".doc-view iframe")).toBeVisible();
+  await expect(page.getByText("CGST + SGST charged on an inter-state supply").first()).toBeVisible();
+  await expect(page.getByText("Verified by rule").first()).toBeVisible();
+  await page.getByRole("tab", { name: /Extracted data/ }).click();
+  await expect(page.locator(".tab-panel")).toContainText("27");
+});
+
+test("row menu and bulk approve for passed invoices", async ({ page }) => {
+  await runDemo(page);
+  await page.goto("/#/inbox?status=pass");
+  await page.getByRole("checkbox", { name: "Select all passed invoices" }).check();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Approve to pay" }).click();
+  await expect(page.locator(".itable tbody tr").first()).toContainText("Approved");
+  await page.goto("/#/inbox?status=hold");
+  await page.getByRole("button", { name: /Actions for Vista/ }).first().click();
+  await page.getByRole("menuitem", { name: /Hold/ }).click();
+  await expect(page.getByRole("dialog", { name: "Put this invoice on hold?" })).toBeVisible();
+});
+
+test("suppliers learn from audits but not a changed bank account", async ({ page }) => {
+  await runDemo(page);
+  await page.goto("/#/suppliers");
+  const kaveri = page.locator("tr", { hasText: "Kaveri" });
   await expect(kaveri).toContainText("…4410");
-  await expect(page.locator(".memory li")).toHaveCount(4);
+  await kaveri.click();
+  await expect(page.getByText("More than one bank account")).toBeVisible();
 });
 
-test("download memo and remove a document", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: /Load the 9 sample invoices/ }).click();
-  await page.getByRole("button", { name: /Remove 09-nilgiri/ }).click();
-  await expect(page.locator(".doc-list li")).toHaveCount(8);
-  await page.getByRole("button", { name: /Audit 8 invoices/ }).click();
-  await expect(page.getByLabel(/Verdict/)).toBeVisible({ timeout: 30_000 });
+test("reports: memo download and print view", async ({ page }) => {
+  await runDemo(page);
+  await page.getByRole("button", { name: "Audit memo" }).click();
+  await expect(page.locator(".memo h1")).toBeVisible();
   const dl = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download memo" }).click();
   expect((await dl).suggestedFilename()).toMatch(/munim-audit-.*\.md/);
 });
 
-test("no serious accessibility problems", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: /Load the 9 sample invoices/ }).click();
-  await page.getByRole("button", { name: /Audit 9 invoices/ }).click();
-  await expect(page.getByLabel("Verdict: HOLD")).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(800);
-  const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
-  expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} ${v.nodes[0]?.target}`)).toEqual([]);
+test("command palette jumps to pages and invoices", async ({ page }) => {
+  await runDemo(page);
+  await page.keyboard.press("Control+k");
+  const pal = page.getByRole("dialog", { name: "Search and commands" });
+  await pal.getByRole("textbox", { name: "Search" }).fill("settings");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/settings/);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 });
 
-test("phone layout has no sideways scroll", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: /Load the 9 sample invoices/ }).click();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
+test("no serious accessibility problems", async ({ page }) => {
+  await runDemo(page);
+  for (const path of ["/#/audit", "/", "/#/inbox", "/#/approvals", "/#/reports", "/#/settings"]) {
+    await page.goto(path);
+    await page.waitForTimeout(500);
+    const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).exclude(".doc-view").analyze();
+    expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${path} ${v.id} ${v.nodes[0]?.target}`)).toEqual([]);
+  }
+});
+
+test("phone layout has no sideways scroll on any page", async ({ page }) => {
+  await runDemo(page);
+  for (const path of ["/", "/#/inbox", "/#/approvals", "/#/suppliers", "/#/reports", "/#/settings", "/#/audit"]) {
+    await page.goto(path);
+    await page.waitForTimeout(300);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, path).toBeLessThanOrEqual(1);
+  }
 });

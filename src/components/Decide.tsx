@@ -22,7 +22,7 @@ export const decisionKey = (label: string, inv?: Invoice) => `${inv?.supplier.gs
 const LABEL: Record<DecisionKind, string> = { pay: "Approved to pay", query: "Queried with supplier", hold: "On hold" };
 
 /** Pay / query / hold buttons for one invoice. Paying a flagged invoice needs a written reason. */
-export function DecisionBar(props: { label: string; inv?: Invoice; status: "pass" | "review" | "hold"; findings: Finding[]; current?: Decision; from: string; onDecide: (d: Decision) => void; openRequest?: DecisionKind | null; clearRequest?: () => void }) {
+export function DecisionBar(props: { id?: string; label: string; inv?: Invoice; status: "pass" | "review" | "hold"; findings: Finding[]; current?: Decision; from: string; onDecide: (d: Decision) => void; openRequest?: DecisionKind | null; clearRequest?: () => void }) {
   const { label, inv, status, findings, current, onDecide } = props;
   const [ask, setAsk] = useState<DecisionKind | null>(null);
   useEffect(() => {
@@ -34,7 +34,7 @@ export function DecisionBar(props: { label: string; inv?: Invoice; status: "pass
     }
   }, [props.openRequest, props]);
   const record = (decision: DecisionKind, reason?: string) =>
-    onDecide({ key: decisionKey(label, inv), invoice: label, supplier: inv?.supplier.name ?? label, number: inv?.invoiceNumber ?? "—", amount: inv?.totals.grandTotal ?? 0, decision, auditStatus: status, reason, at: new Date().toISOString() });
+    onDecide({ key: props.id ?? decisionKey(label, inv), invoice: label, supplier: inv?.supplier.name ?? label, number: inv?.invoiceNumber ?? "—", amount: inv?.totals.grandTotal ?? 0, decision, auditStatus: status, reason, at: new Date().toISOString() });
 
   return (
     <div className="decide">
