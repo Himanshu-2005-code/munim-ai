@@ -8,5 +8,15 @@
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": [
+        "e2e/**"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "off"
+      }
+    }
+  ]
 }
