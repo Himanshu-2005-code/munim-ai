@@ -14,8 +14,8 @@
 */
 import { generateText, Output, tool, isStepCount, type UserContent } from "ai";
 import { z } from "zod";
-import { checkBatch, checkInvoice, computeTax, validateGstin } from "./gst";
-import { InvoiceSchema, type AgentName, type AuditInput, type BuyerProfile, type Finding, type Invoice, type Report, type TraceEvent, type VendorMemory } from "./schema";
+import { checkBatch, checkInvoice, computeTax, validateGstin } from "./gst.js";
+import { InvoiceSchema, type AgentName, type AuditInput, type BuyerProfile, type Finding, type Invoice, type Report, type TraceEvent, type VendorMemory } from "./schema.js";
 
 export const MODELS = { primary: "google/gemini-3-flash", fallback: "google/gemini-2.5-flash" };
 const PRICE: Record<string, [number, number]> = {

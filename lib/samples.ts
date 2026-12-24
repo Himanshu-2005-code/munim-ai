@@ -3,8 +3,8 @@
   and every PDF is stamped "SAMPLE". Each sample carries the problems planted in it,
   which is how the accuracy test scores the agents.
 */
-import { gstinCheckChar } from "./gst";
-import type { BuyerProfile, Invoice, VendorMemory } from "./schema";
+import { gstinCheckChar } from "./gst.js";
+import type { BuyerProfile, Invoice, VendorMemory } from "./schema.js";
 
 const g = (state: string, pan: string, n = "1") => {
   const first = `${state}${pan}${n}Z`;

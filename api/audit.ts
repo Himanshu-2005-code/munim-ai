@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { runAudit } from "../lib/agents";
-import { SAMPLE_TRUTH } from "../lib/samples";
-import type { TraceEvent } from "../lib/schema";
+import { runAudit } from "../lib/agents.js";
+import { SAMPLE_TRUTH } from "../lib/samples.js";
+import type { TraceEvent } from "../lib/schema.js";
 
 export const config = { maxDuration: 120 };
 

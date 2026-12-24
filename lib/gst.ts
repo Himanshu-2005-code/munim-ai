@@ -5,7 +5,7 @@
   main slabs 5% and 18%, a special 40% slab, nil, and special rates for
   precious metals and stones.
 */
-import type { Finding, Invoice } from "./schema";
+import type { Finding, Invoice } from "./schema.js";
 
 export const STATES: Record<string, string> = {
   "01": "Jammu and Kashmir",
