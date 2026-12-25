@@ -1,5 +1,44 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "functions": { "api/audit.ts": { "maxDuration": 120 } }
+  "functions": {
+    "api/audit.ts": {
+      "maxDuration": 120
+    }
+  },
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "parakh-gst.vercel.app"
+        }
+      ],
+      "destination": "https://vouch-ap.vercel.app/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "munim-gst-audit.vercel.app"
+        }
+      ],
+      "destination": "https://vouch-ap.vercel.app/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "munim-ai-tau.vercel.app"
+        }
+      ],
+      "destination": "https://vouch-ap.vercel.app/:path*",
+      "permanent": true
+    }
+  ]
 }
