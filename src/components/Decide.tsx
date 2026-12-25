@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle, ChatCircleText, HandPalm, X, Copy, EnvelopeSimple, WhatsappLogo, ShieldCheck } from "@phosphor-icons/react";
 import type { Finding, Invoice } from "../../lib/schema";
 import { draftFallback, type Draft } from "../../lib/assist-shared";
-import { inr } from "../lib/client";
+import { money } from "../lib/client";
 import { getState } from "../store";
 
 export type DecisionKind = "pay" | "query" | "hold";
@@ -12,6 +12,7 @@ export interface Decision {
   supplier: string;
   number: string;
   amount: number;
+  currency?: string;
   decision: DecisionKind;
   auditStatus: "pass" | "review" | "hold";
   reason?: string;
@@ -35,7 +36,7 @@ export function DecisionBar(props: { id?: string; label: string; inv?: Invoice; 
     }
   }, [props.openRequest, props]);
   const record = (decision: DecisionKind, reason?: string) =>
-    onDecide({ key: props.id ?? decisionKey(label, inv), invoice: label, supplier: inv?.supplier.name ?? label, number: inv?.invoiceNumber ?? "—", amount: inv?.totals.grandTotal ?? 0, decision, auditStatus: status, reason, at: new Date().toISOString() });
+    onDecide({ key: props.id ?? decisionKey(label, inv), invoice: label, supplier: inv?.supplier.name ?? label, number: inv?.invoiceNumber ?? "—", amount: inv?.totals.grandTotal ?? 0, currency: inv?.currency ?? undefined, decision, auditStatus: status, reason, at: new Date().toISOString() });
 
   return (
     <div className="decide">
@@ -99,11 +100,11 @@ function PayDialog({ status, inv, label, findings, onClose, onConfirm }: { statu
   return (
     <Modal title={`Approve ${inv?.supplier.name ?? label} for payment?`} onClose={onClose}>
       <p>
-        {inv?.invoiceNumber} · {inr(inv?.totals.grandTotal)}
+        {inv?.invoiceNumber} · {money(inv?.totals.grandTotal, inv?.currency ?? "USD")}
       </p>
       {status === "hold" && (
         <div className="warn-box">
-          <b>Parakh recommends holding this invoice.</b>
+          <b>Vouch recommends holding this invoice.</b>
           <ul>
             {errors.map((f, i) => (
               <li key={i}>{f.title}</li>
@@ -215,7 +216,7 @@ function DraftDialog({ inv, findings, from, onClose, onSent }: { inv: Invoice; f
   );
 }
 
-/** After you verify a changed bank account with the supplier, Parakh learns it. Never before. */
+/** After you verify a changed bank account with the supplier, Vouch learns it. Never before. */
 export function ConfirmBank({ inv, onConfirm }: { inv: Invoice; onConfirm: () => void }) {
   const [open, setOpen] = useState(false);
   const [called, setCalled] = useState(false);
@@ -227,7 +228,7 @@ export function ConfirmBank({ inv, onConfirm }: { inv: Invoice; onConfirm: () =>
       {open && (
         <Modal title="Save the new bank account?" onClose={() => setOpen(false)}>
           <p>
-            Parakh will remember account <b className="mono">…{(inv.bankAccount ?? "").slice(-4)}</b> for {inv.supplier.name}, and stop flagging it.
+            Vouch will remember account <b className="mono">…{(inv.bankAccount ?? "").slice(-4)}</b> for {inv.supplier.name}, and stop flagging it.
           </p>
           <label className="check">
             <input type="checkbox" checked={called} onChange={(e) => setCalled(e.target.checked)} /> I called the supplier on a number I already had (not one printed on this invoice) and they confirmed the change
@@ -248,5 +249,5 @@ export function ConfirmBank({ inv, onConfirm }: { inv: Invoice; onConfirm: () =>
 
 export function decisionsCsv(list: Decision[]): string {
   const esc = (s: string | number | undefined) => `"${String(s ?? "").replace(/"/g, '""')}"`;
-  return ["When,Supplier,Invoice no,Amount,Parakh status,Decision,Reason", ...list.map((d) => [d.at, d.supplier, d.number, d.amount, d.auditStatus, d.decision, d.reason].map(esc).join(","))].join("\n");
+  return ["When,Supplier,Invoice no,Amount,Currency,Vouch status,Decision,Reason", ...list.map((d) => [d.at, d.supplier, d.number, d.amount, d.currency ?? "", d.auditStatus, d.decision, d.reason].map(esc).join(","))].join("\n");
 }

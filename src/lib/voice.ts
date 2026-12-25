@@ -19,7 +19,7 @@ function getCtor(): Ctor | null {
 }
 
 /** Speech-to-text in Indian English or Hindi. Final text is handed to onFinal when the user stops speaking. */
-export function useSpeech(lang: "en-IN" | "hi-IN", onFinal: (text: string) => void) {
+export function useSpeech(lang: string, onFinal: (text: string) => void) {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [error, setError] = useState("");
@@ -66,7 +66,7 @@ export function useSpeech(lang: "en-IN" | "hi-IN", onFinal: (text: string) => vo
 }
 
 /** Read a short reply aloud with the device's own voice. Hindi replies use a Hindi voice when the device has one. */
-export function say(text: string, lang: "en-IN" | "hi-IN") {
+export function say(text: string, lang: string) {
   if (!("speechSynthesis" in window)) return;
   const speak = () => {
     speechSynthesis.cancel();

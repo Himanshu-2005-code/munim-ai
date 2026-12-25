@@ -1,5 +1,5 @@
 /*
-  Parakh's agent team.
+  Vouch's agent team.
 
   Orchestrator  plans the run, limits concurrency, applies guardrails and owns the final verdict.
   Reader        a vision model that turns each PDF / photo into a strict JSON invoice (schema-validated).
@@ -23,7 +23,7 @@ import { FALLBACK_FX } from "./fx.js";
 import { InvoiceSchema, type AgentName, type AuditInput, type BuyerProfile, type Finding, type FxTable, type GoodsReceipt, type Invoice, type PurchaseOrder, type Report, type TraceEvent, type VendorMemory } from "./schema.js";
 
 /**
- * Models. With a Google AI Studio key (GOOGLE_GENERATIVE_AI_API_KEY) Parakh calls Gemini directly;
+ * Models. With a Google AI Studio key (GOOGLE_GENERATIVE_AI_API_KEY) Vouch calls Gemini directly;
  * otherwise it goes through the Vercel AI Gateway. Primary and backup have separate rate limits,
  * so the backup keeps the run going when the primary is throttled.
  */
@@ -192,14 +192,14 @@ export function blankInvoice(): Invoice {
   return { documentType: null, invoiceNumber: null, invoiceDate: null, dueDate: null, paymentTerms: null, currency: null, poNumber: null, supplier: { ...party }, buyer: { ...party }, placeOfSupply: null, reverseCharge: null, lines: [], totals: { taxableValue: null, tax: null, cgst: null, sgst: null, igst: null, roundOff: null, grandTotal: null }, taxInHomeCurrency: null, irn: null, bankAccount: null, bankCode: null, extractionNotes: "Unreadable" };
 }
 
-/** Findings from comparing an invoice with what Parakh remembers about the vendor. */
+/** Findings from comparing an invoice with what Vouch remembers about the vendor. */
 export function checkMemory(label: string, inv: Invoice, memory: VendorMemory[], multiple = 3): Finding[] {
   const g = inv.supplier.taxId?.toUpperCase().replace(/\s/g, "");
   if (!g) return [];
   const v = memory.find((m) => m.taxId === g);
   const out: Finding[] = [];
   if (!v) {
-    out.push({ invoice: label, source: "rule", code: "new-vendor", severity: "info", title: "First invoice from this supplier", detail: `Parakh hasn't seen GSTIN ${g} before. Verify it on the GST portal before the first payment.` });
+    out.push({ invoice: label, source: "rule", code: "new-vendor", severity: "info", title: "First invoice from this supplier", detail: `Vouch hasn't seen GSTIN ${g} before. Verify it on the GST portal before the first payment.` });
     return out;
   }
   const norm = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").slice(-4);
@@ -437,7 +437,7 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
     const holds = perInvoice.filter((p) => p.status === "hold").length;
     text = {
       headline: verdict === "clear" ? "All invoices passed." : `${holds} invoice${holds === 1 ? "" : "s"} should be held before payment.`,
-      summary: `Parakh checked ${perInvoice.length} invoice${perInvoice.length === 1 ? "" : "s"}.`,
+      summary: `Vouch checked ${perInvoice.length} invoice${perInvoice.length === 1 ? "" : "s"}.`,
       reasons: perInvoice.map((p) => ({ invoice: p.invoice, reason: per.get(p.invoice)?.find((f) => f.severity !== "info")?.title ?? (p.reason || "No problems found.") })),
       actions: [...new Set([...per.values()].flat().filter((f) => f.severity === "error").map((f) => f.title))].slice(0, 5),
     };

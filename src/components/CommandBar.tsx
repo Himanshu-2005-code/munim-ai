@@ -1,13 +1,24 @@
 import { useState } from "react";
-import { getState } from "../store";
+import { getState, type Prefs } from "../store";
 import { Microphone, MicrophoneSlash, PaperPlaneRight, Check, X, SpeakerHigh, SpeakerSlash, Sparkle } from "@phosphor-icons/react";
 import { hasDevanagari } from "../../lib/hindi";
 import { describeAction, parseCommandFallback, type Action, type ClerkReply } from "../../lib/assist-shared";
 import { say, useSpeech } from "../lib/voice";
 
+export const VOICE_LANGS: Array<[Prefs["voiceLang"], string]> = [
+  ["en-US", "EN-US"],
+  ["en-GB", "EN-UK"],
+  ["en-IN", "EN-IN"],
+  ["hi-IN", "हिंदी"],
+  ["es-ES", "ES"],
+  ["de-DE", "DE"],
+  ["fr-FR", "FR"],
+];
+
 const EXAMPLES = [
   "Load the samples and audit them",
   "Invoice from Kaveri Packaging, 300 boxes at 64 rupees, 18 percent, CGST SGST",
+  "Show only hold invoices",
   "Approval limit 50 thousand",
   "Sirf hold wale dikhao",
   "कावेरी का बिल, तीन सौ बॉक्स, चौंसठ रुपये, 18 प्रतिशत",
@@ -25,11 +36,11 @@ async function askClerk(text: string, lang: "en" | "hi"): Promise<ClerkReply> {
 }
 
 /**
- * Speak or type to Parakh. The Clerk agent proposes actions; nothing happens until you confirm.
+ * Speak or type to Vouch. The Clerk agent proposes actions; nothing happens until you confirm.
  * Spoken invoices are shown as editable fields before they join the batch.
  */
 export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => void; busy: boolean }) {
-  const [lang, setLang] = useState<"en-IN" | "hi-IN">(() => getState().prefs.voiceLang);
+  const [lang, setLang] = useState<Prefs["voiceLang"]>(() => getState().prefs.voiceLang);
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState(false);
   const [proposal, setProposal] = useState<{ said: string; reply: ClerkReply; keep: boolean[] } | null>(null);
@@ -38,7 +49,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
   async function submit(said: string) {
     if (!said.trim()) return;
     setThinking(true);
-    const reply = await askClerk(said.trim(), lang === "hi-IN" || hasDevanagari(said) ? "hi" : "en");
+    const reply = await askClerk(said.trim(), lang.startsWith("hi") || hasDevanagari(said) ? "hi" : "en");
     setThinking(false);
     setProposal({ said: said.trim(), reply, keep: reply.actions.map(() => true) });
     if (voiceOn) say(reply.reply, hasDevanagari(reply.reply) ? "hi-IN" : lang);
@@ -63,7 +74,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
   }
 
   return (
-    <section className="command" aria-label="Talk to Parakh">
+    <section className="command" aria-label="Talk to Vouch">
       <div className="cmd-row">
         {speech.supported && (
           <button
@@ -86,15 +97,22 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
           <label htmlFor="cmd" className="sr-only">
             Command
           </label>
-          <input id="cmd" value={speech.listening ? speech.interim : text} onChange={(e) => setText(e.target.value)} placeholder={speech.listening ? (lang === "hi-IN" ? "सुन रहा हूँ…" : "Listening…") : lang === "hi-IN" ? "बोलें या लिखें: “कावेरी का बिल, 300 बॉक्स, 64 रुपये, 18 प्रतिशत”" : speech.supported ? "Say or type: “invoice from Kaveri, 300 boxes at 64, 18 percent”" : "Type a command or read out an invoice"} disabled={busy || speech.listening} />
+          <input id="cmd" value={speech.listening ? speech.interim : text} onChange={(e) => setText(e.target.value)} placeholder={speech.listening ? (lang.startsWith("hi") ? "सुन रहा हूँ…" : "Listening…") : lang.startsWith("hi") ? "बोलें या लिखें: “कावेरी का बिल, 300 बॉक्स, 64 रुपये, 18 प्रतिशत”" : speech.supported ? "Say or type: “invoice from Kaveri, 300 boxes at 64, 18 percent”" : "Type a command or read out an invoice"} disabled={busy || speech.listening} />
           <button type="submit" className="send" aria-label="Send" disabled={busy || !text.trim() || thinking}>
             <PaperPlaneRight size={18} weight="fill" />
           </button>
         </form>
         <div className="cmd-opts">
-          <button className="chip" onClick={() => setLang(lang === "en-IN" ? "hi-IN" : "en-IN")} aria-label={`Voice language: ${lang === "en-IN" ? "English" : "Hindi"}`}>
-            {lang === "en-IN" ? "EN" : "हिं"}
-          </button>
+          <label className="chip lang-chip">
+            <span className="sr-only">Voice language</span>
+            <select value={lang} onChange={(e) => setLang(e.target.value as Prefs["voiceLang"])} aria-label="Voice language">
+              {VOICE_LANGS.map(([v, t]) => (
+                <option key={v} value={v}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
           <button className="chip" onClick={() => setVoiceOn((v) => !v)} aria-label={voiceOn ? "Mute spoken replies" : "Turn on spoken replies"} aria-pressed={voiceOn}>
             {voiceOn ? <SpeakerHigh size={16} /> : <SpeakerSlash size={16} />}
           </button>
@@ -116,7 +134,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
         </div>
       )}
       {proposal && (
-        <div className="proposal" role="dialog" aria-label="Confirm what Parakh understood">
+        <div className="proposal" role="dialog" aria-label="Confirm what Vouch understood">
           <p className="heard">
             You said: <q>{proposal.said}</q>
           </p>
@@ -138,7 +156,7 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
                         <input value={a.invoice.supplierName ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.supplierName = e.target.value))} />
                       </label>
                       <label>
-                        GSTIN
+                        Tax number
                         <input value={a.invoice.supplierTaxId ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.supplierTaxId = e.target.value.toUpperCase() || null))} placeholder="optional" />
                       </label>
                       {a.invoice.items.map((it, k) => (
@@ -152,11 +170,11 @@ export function CommandBar({ onApply, busy }: { onApply: (actions: Action[]) => 
                             <input type="number" value={it.quantity} onChange={(e) => editInvoice(i, (x) => void (x.invoice.items[k].quantity = Number(e.target.value)))} />
                           </label>
                           <label>
-                            Price ₹
+                            Unit price
                             <input type="number" value={it.unitPrice} onChange={(e) => editInvoice(i, (x) => void (x.invoice.items[k].unitPrice = Number(e.target.value)))} />
                           </label>
                           <label>
-                            GST %
+                            Tax %
                             <input type="number" value={it.taxRate ?? ""} onChange={(e) => editInvoice(i, (x) => void (x.invoice.items[k].taxRate = e.target.value === "" ? null : Number(e.target.value)))} />
                           </label>
                         </div>

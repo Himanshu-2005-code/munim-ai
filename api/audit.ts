@@ -5,7 +5,7 @@ import { fetchFx } from "../lib/fx.js";
 
 const OPTIONAL_CODES = OPTIONAL_CHECKS.flatMap((c) => c.codes) as [string, ...string[]];
 const Cur = z.string().regex(/^[A-Z]{3}$/);
-const Entity = z.object({ id: z.string().max(40), name: z.string().max(160), country: z.string().regex(/^[A-Z]{2}$/), taxId: z.string().max(30).optional(), currency: Cur, state: z.string().max(40).optional() });
+const Entity = z.object({ id: z.string().max(40), name: z.string().max(160), country: z.string().regex(/^[A-Z]{2}$/), taxId: z.string().max(30).optional(), currency: Cur, state: z.string().max(40).optional(), iban: z.string().max(40).optional(), bic: z.string().max(15).optional() });
 const Po = z.object({ number: z.string().max(40), supplier: z.string().max(160), supplierTaxId: z.string().max(30).optional(), currency: Cur, entityId: z.string().max(40).optional(), date: z.string().max(20).optional(), lines: z.array(z.object({ description: z.string().max(200), quantity: z.number(), unitPrice: z.number() })).max(100) });
 const Receipt = z.object({ poNumber: z.string().max(40), description: z.string().max(200), quantity: z.number(), date: z.string().max(20).optional() });
 import { SAMPLE_TRUTH } from "../lib/samples.js";
@@ -45,7 +45,7 @@ const Body = z.object({
     investigate: z.boolean().optional(),
   }),
   memory: z
-    .array(z.object({ taxId: z.string().max(30), name: z.string().max(160), bankAccount: z.string().max(40).nullable().optional(), invoices: z.number(), totalBilled: z.number(), lastInvoiceNumber: z.string().max(40).nullable().optional(), lastSeen: z.string().max(20).optional() }))
+    .array(z.object({ taxId: z.string().max(30), name: z.string().max(160), bankAccount: z.string().max(40).nullable().optional(), invoices: z.number(), totalBilled: z.number(), currency: z.string().max(3).optional(), lastInvoiceNumber: z.string().max(40).nullable().optional(), lastSeen: z.string().max(20).optional() }))
     .max(500),
 });
 

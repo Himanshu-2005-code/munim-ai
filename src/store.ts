@@ -1,13 +1,16 @@
 /*
-  App state, shared by every page. Saved parts (profile, vendor memory, decisions, past audits)
-  live in localStorage; the current run (documents, live trace) lives in memory.
+  App state, shared by every page. Saved parts (settings, companies, supplier memory, decisions,
+  past audits, purchase orders, payments) live in localStorage; the current run lives in memory.
 */
 import { useSyncExternalStore } from "react";
-import type { BuyerProfile, Finding, Invoice, Report, TraceEvent, VendorMemory } from "../lib/schema";
-import { DEMO_MEMORY, PROFILE, SAMPLES } from "../lib/samples";
+import type { BuyerProfile, Entity, Finding, FxTable, GoodsReceipt, Invoice, PurchaseOrder, Report, TraceEvent, VendorMemory } from "../lib/schema";
+import { DEMO_MEMORY, DEMO_POS, DEMO_RECEIPTS, PROFILE, SAMPLES } from "../lib/samples";
+import { FALLBACK_FX } from "../lib/fx";
+import { contextOf, entitiesOf, toHome } from "../lib/tax";
+import { dueDateOf, type Gstr2bRow } from "../lib/finance";
 import { spokenToText, type Action } from "../lib/assist-shared";
 import { sameName } from "../lib/hindi";
-import { fileToDoc, learn, loadSamples, streamAudit, inr, setNumberStyle, type Doc } from "./lib/client";
+import { fileToDoc, learn, loadSamples, money, setNumberStyle, streamAudit, type Doc } from "./lib/client";
 import type { Decision, DecisionKind } from "./components/Decide";
 
 export type Status = "pass" | "review" | "hold";
@@ -43,20 +46,39 @@ export interface Activity {
   text: string;
   to?: string;
 }
+export interface PaymentRun {
+  id: string;
+  at: string;
+  date: string;
+  ids: string[];
+  /** Totals per currency, after discounts */
+  totals: Record<string, number>;
+  discounts: Record<string, number>;
+  status: "exported" | "paid";
+}
+export interface VatCheck {
+  valid: boolean | null;
+  name?: string | null;
+  source: string;
+  at: string;
+  note?: string;
+}
 
 /** How the app looks and behaves on this device. Not sent to the server. */
 export interface Prefs {
   theme: "light" | "dark" | "system";
   textSize: "normal" | "large";
   density: "comfortable" | "compact";
-  numbers: "indian" | "international";
-  voiceLang: "en-IN" | "hi-IN";
+  numbers: "local" | "international";
+  motion: "full" | "reduced" | "off";
+  intro: boolean;
+  voiceLang: "en-US" | "en-GB" | "en-IN" | "hi-IN" | "es-ES" | "de-DE" | "fr-FR";
   speakReplies: boolean;
   signName: string;
   signPhone: string;
   reviewNeedsReason: boolean;
 }
-export const DEFAULT_PREFS: Prefs = { theme: "system", textSize: "normal", density: "comfortable", numbers: "indian", voiceLang: "en-IN", speakReplies: true, signName: "", signPhone: "", reviewNeedsReason: true };
+export const DEFAULT_PREFS: Prefs = { theme: "system", textSize: "normal", density: "comfortable", numbers: "local", motion: "full", intro: true, voiceLang: "en-US", speakReplies: true, signName: "", signPhone: "", reviewNeedsReason: true };
 
 interface Saved {
   prefs: Prefs;
@@ -67,6 +89,13 @@ interface Saved {
   invoices: InvoiceRecord[];
   audits: AuditRecord[];
   activity: Activity[];
+  purchaseOrders: PurchaseOrder[];
+  receipts: GoodsReceipt[];
+  paid: Record<string, string>; // record id -> payment run id
+  runs: PaymentRun[];
+  gstr2b: { at: string; file: string; rows: Gstr2bRow[] } | null;
+  vatChecks: Record<string, VatCheck>;
+  fx: FxTable;
 }
 interface Live {
   docs: Doc[];
@@ -79,9 +108,25 @@ interface Live {
 }
 export type State = Saved & Live;
 
-const KEY = "parakh.v1";
+const KEY = "vouch.v1";
+const demoSaved = (): Omit<Saved, "prefs"> => ({
+  profile: structuredClone(PROFILE),
+  memory: structuredClone(DEMO_MEMORY),
+  decisions: [],
+  confirmedBanks: [],
+  invoices: [],
+  audits: [],
+  activity: [],
+  purchaseOrders: structuredClone(DEMO_POS),
+  receipts: structuredClone(DEMO_RECEIPTS),
+  paid: {},
+  runs: [],
+  gstr2b: null,
+  vatChecks: {},
+  fx: FALLBACK_FX,
+});
 function loadSaved(): Saved {
-  const base: Saved = { prefs: { ...DEFAULT_PREFS }, profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [] };
+  const base: Saved = { prefs: { ...DEFAULT_PREFS }, ...demoSaved() };
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -97,9 +142,10 @@ function loadSaved(): Saved {
 let state: State = { ...loadSaved(), docs: [], events: [], phase: "idle", error: "", toasts: [], request: null, blobUrls: {} };
 const subs = new Set<() => void>();
 function persist() {
-  const { prefs, profile, memory, decisions, confirmedBanks, invoices, audits, activity } = state;
+  const s = state;
+  const saved: Saved = { prefs: s.prefs, profile: s.profile, memory: s.memory, decisions: s.decisions, confirmedBanks: s.confirmedBanks, invoices: s.invoices.slice(-300), audits: s.audits.slice(-40), activity: s.activity.slice(-80), purchaseOrders: s.purchaseOrders, receipts: s.receipts, paid: s.paid, runs: s.runs.slice(-50), gstr2b: s.gstr2b, vatChecks: s.vatChecks, fx: s.fx };
   try {
-    localStorage.setItem(KEY, JSON.stringify({ prefs, profile, memory, decisions, confirmedBanks, invoices: invoices.slice(-200), audits: audits.slice(-30), activity: activity.slice(-60) }));
+    localStorage.setItem(KEY, JSON.stringify(saved));
   } catch {
     /* quota or private mode */
   }
@@ -129,22 +175,67 @@ function log(text: string, to?: string) {
   set({ activity: [...state.activity, { id: Date.now() + Math.random(), at: new Date().toISOString(), text, to }] });
 }
 export const decisionFor = (id: string) => state.decisions.find((d) => d.key === id);
-export const bankKey = (inv: Invoice) => `${inv.supplier.taxId?.toUpperCase()}|${(inv.bankAccount ?? "").replace(/\D/g, "")}`;
+export const bankKey = (inv: Invoice) => `${inv.supplier.taxId?.toUpperCase()}|${(inv.bankAccount ?? "").replace(/[^A-Z0-9]/gi, "")}`;
+export const homeCurrency = (s: State = state) => s.profile.homeCurrency ?? "USD";
+
+/** Currency, company and amounts for one invoice record. */
+export function recordInfo(r: InvoiceRecord, s: State = state) {
+  const ctx = contextOf(r.invoice, s.profile);
+  const total = r.invoice.totals.grandTotal ?? 0;
+  const tax = r.invoice.totals.tax ?? (r.invoice.totals.cgst ?? 0) + (r.invoice.totals.sgst ?? 0) + (r.invoice.totals.igst ?? 0);
+  const home = homeCurrency(s);
+  return {
+    currency: ctx.currency,
+    entity: ctx.entity,
+    region: ctx.region,
+    supplierCountry: ctx.supplierCountry,
+    total,
+    tax,
+    home,
+    totalHome: toHome(total, ctx.currency, s.fx, home),
+    taxHome: toHome(tax, ctx.currency, s.fx, home),
+    due: dueDateOf(r.invoice, s.profile.defaultTermsDays ?? 30),
+  };
+}
+export const fmtHome = (n: number, s: State = state) => money(n, homeCurrency(s));
+
+/** The newest record of each invoice (re-audits replace older copies). */
+export function latestRecords(list: InvoiceRecord[]) {
+  const m = new Map<string, InvoiceRecord>();
+  for (const r of list) m.set(`${r.invoice.supplier.taxId ?? r.invoice.supplier.name}|${r.invoice.invoiceNumber}|${r.label}`, r);
+  return [...m.values()];
+}
 
 /* ---------- navigation ---------- */
 export function navigate(path: string) {
   if (location.hash.slice(1) === path) return;
   const go = () => (location.hash = path);
   const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-  if (d.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) d.startViewTransition(go);
+  if (d.startViewTransition && state.prefs.motion === "full" && !matchMedia("(prefers-reduced-motion: reduce)").matches) d.startViewTransition(go);
   else go();
 }
 
+/* ---------- exchange rates ---------- */
+export async function refreshFx(force = false) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!force && state.fx.source.includes("live") && state.fx.date >= new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10)) return;
+  try {
+    const r = await fetch("/api/fx");
+    if (!r.ok) throw new Error(String(r.status));
+    const fx = (await r.json()) as FxTable;
+    if (fx?.rates?.EUR) set({ fx });
+    if (force) toast(fx.source.includes("live") ? `Exchange rates updated (${fx.date})` : "Live rates unavailable; using built-in rates", fx.source.includes("live") ? "ok" : "info");
+  } catch {
+    if (force) toast(`Couldn't reach the rates service (${today}); using saved rates`, "info");
+  }
+}
+
 /* ---------- documents ---------- */
+const MAX_DOCS = 20;
 export async function addFiles(list: FileList | File[]) {
   const out: Doc[] = [];
   const urls: Record<string, string> = {};
-  for (const f of Array.from(list).slice(0, 10)) {
+  for (const f of Array.from(list).slice(0, MAX_DOCS)) {
     try {
       const d = await fileToDoc(f);
       out.push(d);
@@ -153,13 +244,13 @@ export async function addFiles(list: FileList | File[]) {
       toast(err instanceof Error ? err.message : String(err), "warn");
     }
   }
-  set({ docs: [...state.docs.filter((x) => !x.sample), ...out].slice(0, 10), blobUrls: { ...state.blobUrls, ...urls } }, false);
+  set({ docs: [...state.docs.filter((x) => !x.sample), ...out].slice(0, MAX_DOCS), blobUrls: { ...state.blobUrls, ...urls } }, false);
   if (out.length) toast(`Added ${out.length} document${out.length === 1 ? "" : "s"}`);
 }
 export async function addSamples() {
   const docs = await loadSamples();
   set({ docs }, false);
-  toast("Loaded 9 sample invoices");
+  toast(`Loaded ${docs.length} sample invoices from 6 countries`);
   return docs;
 }
 export const removeDoc = (id: string) => set({ docs: state.docs.filter((d) => d.id !== id) }, false);
@@ -176,11 +267,20 @@ export async function runAudit(list: Doc[] = state.docs) {
   set({ phase: "running", events: [], error: "" }, false);
   abortCtrl = new AbortController();
   const events: TraceEvent[] = [];
+  let warnedBusy = false;
   try {
-    await streamAudit(list, state.profile, state.memory, (e) => {
-      events.push(e);
-      set({ events: [...events] }, false);
-    }, abortCtrl.signal);
+    await streamAudit(
+      { docs: list, profile: { ...state.profile, entities: entitiesOf(state.profile) }, memory: state.memory, purchaseOrders: state.purchaseOrders, receipts: state.receipts },
+      (e) => {
+        events.push(e);
+        set({ events: [...events] }, false);
+        if (!warnedBusy && e.type === "agent" && e.status === "retry" && /rate limit/i.test(e.message)) {
+          warnedBusy = true;
+          toast("The AI is busy right now. Vouch is retrying and will switch to the backup model if needed.", "info");
+        }
+      },
+      abortCtrl.signal,
+    );
     const fatal = events.find((e) => e.type === "fatal");
     if (fatal && fatal.type === "fatal") throw new Error(fatal.message);
     const report = events.find((e): e is Extract<TraceEvent, { type: "report" }> => e.type === "report")?.report;
@@ -233,7 +333,7 @@ export async function runAudit(list: Doc[] = state.docs) {
   }
 }
 
-/* ---------- decisions, memory, settings ---------- */
+/* ---------- decisions, memory ---------- */
 export function decide(d: Decision) {
   set({ decisions: [...state.decisions.filter((x) => x.key !== d.key), d] });
   const word = { pay: "Approved to pay", query: "Queried", hold: "Put on hold" }[d.decision];
@@ -248,7 +348,78 @@ export function confirmBank(inv: Invoice) {
   log(`Verified new bank account for ${inv.supplier.name}`);
   toast(`Saved the new bank account for ${inv.supplier.name}`);
 }
+/** Is anything stopping this invoice from being paid? Returns the reason, or null. */
+export function payBlocker(r: InvoiceRecord, s: State = state): string | null {
+  const d = s.decisions.find((x) => x.key === r.id);
+  if (d?.decision === "hold") return "On hold";
+  if (d?.decision === "query") return "Waiting for the supplier";
+  if (r.findings.some((f) => f.code === "bank-changed") && !s.confirmedBanks.includes(bankKey(r.invoice))) return "New bank account not verified";
+  if (r.findings.some((f) => f.code === "duplicate")) return "Duplicate";
+  if (!d) return r.status === "pass" ? "Needs approval" : "Needs a decision";
+  return null;
+}
+
+/* ---------- payments ---------- */
+export function createPaymentRun(ids: string[], date: string, takeDiscounts: Record<string, number>) {
+  const totals: Record<string, number> = {},
+    discounts: Record<string, number> = {};
+  for (const id of ids) {
+    const r = state.invoices.find((x) => x.id === id);
+    if (!r) continue;
+    const info = recordInfo(r);
+    const disc = takeDiscounts[id] ?? 0;
+    totals[info.currency] = (totals[info.currency] ?? 0) + info.total - disc;
+    if (disc) discounts[info.currency] = (discounts[info.currency] ?? 0) + disc;
+  }
+  const run: PaymentRun = { id: `PR-${Date.now().toString(36).toUpperCase()}`, at: new Date().toISOString(), date, ids, totals, discounts, status: "exported" };
+  set({ runs: [...state.runs, run], paid: { ...state.paid, ...Object.fromEntries(ids.map((id) => [id, run.id])) } });
+  log(`Payment run ${run.id}: ${ids.length} invoice${ids.length === 1 ? "" : "s"} for ${date}`, "/payments");
+  toast(`Payment run ${run.id} created`);
+  return run;
+}
+export function markRunPaid(id: string) {
+  set({ runs: state.runs.map((r) => (r.id === id ? { ...r, status: "paid" } : r)) });
+  log(`Payment run ${id} marked as paid`, "/payments");
+  toast(`Marked ${id} as paid`);
+}
+export function cancelRun(id: string) {
+  const run = state.runs.find((r) => r.id === id);
+  if (!run) return;
+  const paid = { ...state.paid };
+  for (const i of run.ids) delete paid[i];
+  set({ runs: state.runs.filter((r) => r.id !== id), paid });
+  toast(`Cancelled ${id}; its invoices are unpaid again`, "info");
+}
+
+/* ---------- purchase orders, tax filing ---------- */
+export function setPurchaseData(pos: PurchaseOrder[] | null, receipts: GoodsReceipt[] | null) {
+  set({ ...(pos ? { purchaseOrders: pos } : {}), ...(receipts ? { receipts } : {}) });
+  toast(pos ? `Loaded ${pos.length} purchase orders` : `Loaded ${receipts!.length} goods receipts`);
+}
+export const setGstr2b = (g: Saved["gstr2b"]) => set({ gstr2b: g });
+export async function checkVatNumbers(numbers: string[]) {
+  const results: Record<string, VatCheck> = {};
+  for (const n of numbers) {
+    try {
+      const r = await fetch(`/api/vat?number=${encodeURIComponent(n)}`);
+      const j = (await r.json()) as { valid: boolean | null; name?: string; source: string; note?: string; problems?: string[] };
+      results[n] = { valid: j.valid, name: j.name, source: j.source, at: new Date().toISOString(), note: j.note ?? j.problems?.join(" ") };
+    } catch {
+      results[n] = { valid: null, source: "offline", at: new Date().toISOString(), note: "Couldn't reach the checker." };
+    }
+  }
+  set({ vatChecks: { ...state.vatChecks, ...results } });
+  return results;
+}
+
+/* ---------- settings ---------- */
 export const setProfile = (p: Partial<BuyerProfile>) => set({ profile: { ...state.profile, ...p } });
+export function saveEntity(e: Entity) {
+  const list = entitiesOf(state.profile);
+  const next = list.some((x) => x.id === e.id) ? list.map((x) => (x.id === e.id ? e : x)) : [...list, e];
+  setProfile({ entities: next, taxId: undefined });
+}
+export const removeEntity = (id: string) => setProfile({ entities: entitiesOf(state.profile).filter((e) => e.id !== id) });
 /** Name used to sign supplier messages: from Settings, else the business name. */
 export const useSender = () =>
   useStore((s) => [s.prefs.signName.trim() || s.profile.name || "Accounts team", s.prefs.signName.trim() && s.profile.name ? s.profile.name : "", s.prefs.signPhone.trim()].filter(Boolean).join(", "));
@@ -256,6 +427,8 @@ export const setPrefs = (p: Partial<Prefs>) => {
   set({ prefs: { ...state.prefs, ...p } });
   applyPrefs();
 };
+/** True when animations should play: the user's setting and the device's reduced-motion setting agree. */
+export const motionOn = (s: State = state) => s.prefs.motion !== "off" && !(typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 /** Put look-and-feel preferences on <html> so CSS can follow them. */
 export function applyPrefs() {
   const p = state.prefs;
@@ -264,18 +437,21 @@ export function applyPrefs() {
   el.dataset.theme = dark ? "dark" : "light";
   el.dataset.text = p.textSize;
   el.dataset.density = p.density;
+  el.dataset.motion = motionOn() ? p.motion : "off";
   el.style.colorScheme = dark ? "dark" : "light";
-  setNumberStyle(p.numbers);
+  setNumberStyle(p.numbers === "international" ? "international" : "local");
 }
 if (typeof window !== "undefined") {
   applyPrefs();
   matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", applyPrefs);
+  matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", applyPrefs);
+  setTimeout(() => void refreshFx(), 1500);
 }
 /** Everything saved on this device, as a backup file. */
-export const exportData = () => JSON.stringify({ app: "parakh", version: 1, savedAt: new Date().toISOString(), data: JSON.parse(localStorage.getItem(KEY) ?? "{}") }, null, 2);
+export const exportData = () => JSON.stringify({ app: "vouch", version: 1, savedAt: new Date().toISOString(), data: JSON.parse(localStorage.getItem(KEY) ?? "{}") }, null, 2);
 export function importData(text: string) {
   const parsed = JSON.parse(text) as { app?: string; data?: Partial<Saved> };
-  if (parsed.app !== "parakh" || !parsed.data) throw new Error("This isn't a Parakh backup file.");
+  if (parsed.app !== "vouch" || !parsed.data) throw new Error("This isn't a Vouch backup file.");
   const d = parsed.data;
   set({ ...d, prefs: { ...DEFAULT_PREFS, ...d.prefs } } as Partial<State>);
   applyPrefs();
@@ -286,17 +462,17 @@ export function deleteAllData() {
   } catch {
     /* ignore */
   }
-  set({ prefs: { ...DEFAULT_PREFS }, profile: {}, memory: [], decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [], docs: [], events: [], phase: "idle" });
+  set({ prefs: { ...DEFAULT_PREFS }, profile: {}, memory: [], decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [], purchaseOrders: [], receipts: [], paid: {}, runs: [], gstr2b: null, vatChecks: {}, docs: [], events: [], phase: "idle" });
   applyPrefs();
 }
 export const setRequest = (request: State["request"]) => set({ request }, false);
 export function resetDemo() {
-  set({ profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), decisions: [], confirmedBanks: [], invoices: [], audits: [], activity: [] });
-  toast("Reset to the demo business");
+  set({ ...demoSaved(), fx: state.fx });
+  toast("Reset to the demo group");
 }
 export function forgetMemory() {
   set({ memory: [] });
-  toast("Parakh forgot all suppliers", "info");
+  toast("Vouch forgot all suppliers", "info");
 }
 
 /** Carry out actions the user confirmed in the command bar. */
@@ -308,18 +484,21 @@ export async function applyActions(actions: Action[]) {
       docs = [];
       clearDocs();
     } else if (a.type === "addInvoice") {
-      const text = spokenToText(a.invoice, state.profile);
+      const ent = entitiesOf(state.profile)[0];
+      const text = spokenToText(a.invoice, { name: ent?.name ?? state.profile.name, taxId: ent?.taxId });
       const doc: Doc = { id: `v${Date.now()}`, name: `Voice — ${a.invoice.supplierName ?? "supplier"}.txt`, text, size: text.length };
-      docs = [...docs, doc].slice(0, 10);
+      docs = [...docs, doc].slice(0, MAX_DOCS);
       set({ docs }, false);
       toast(`Added the ${a.invoice.supplierName ?? "spoken"} invoice`);
       navigate("/audit");
     } else if (a.type === "setApprovalLimit") {
       setProfile({ approvalLimit: a.value });
-      toast(`Approval limit set to ${inr(a.value)}`);
+      toast(`Approval limit set to ${fmtHome(a.value)}`);
     } else if (a.type === "setTaxId") {
-      setProfile({ taxId: a.value.toUpperCase() });
-      toast(`Your GSTIN set to ${a.value.toUpperCase()}`);
+      const list = entitiesOf(state.profile);
+      if (list[0]) saveEntity({ ...list[0], taxId: a.value.toUpperCase() });
+      else setProfile({ taxId: a.value.toUpperCase() });
+      toast(`Tax number set to ${a.value.toUpperCase()}`);
     } else if (a.type === "showOnly") navigate(a.status === "all" ? "/inbox" : `/inbox?status=${a.status}`);
     else if (a.type === "decide") {
       const q = a.supplier.toLowerCase();

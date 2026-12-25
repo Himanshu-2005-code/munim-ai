@@ -147,9 +147,9 @@ export const SAMPLES: Sample[] = [
     file: "01-kaveri-clean.pdf",
     country: "IN",
     title: "Kaveri Packaging: correct invoice",
-    plant: "Nothing wrong: intra-state, CGST + SGST, maths correct, matches its PO, 2% early-payment discount.",
+    plant: "Nothing wrong: intra-state, CGST + SGST, maths correct, matches its PO, 2% discount if paid within 30 days.",
     expect: [],
-    invoice: make({ entity: "in", number: "KPI/26-27/0418", date: "2026-12-04", supplier: V.kaveri, bank: "50200041874410", lines: kaveriBoxes, po: "PO-IN-2041", terms: "2/10 Net 30" }),
+    invoice: make({ entity: "in", number: "KPI/26-27/0418", date: "2026-12-04", supplier: V.kaveri, bank: "50200041874410", lines: kaveriBoxes, po: "PO-IN-2041", terms: "2/30 Net 60", termsDays: 60 }),
   },
   {
     id: "s2",
@@ -206,7 +206,7 @@ export const SAMPLES: Sample[] = [
     title: "Kaveri Packaging: duplicate",
     plant: "Same supplier and invoice number as sample 1, sent again.",
     expect: ["duplicate"],
-    invoice: make({ entity: "in", number: "KPI/26-27/0418", date: "2026-12-04", supplier: V.kaveri, bank: "50200041874410", lines: kaveriBoxes, po: "PO-IN-2041", terms: "2/10 Net 30" }),
+    invoice: make({ entity: "in", number: "KPI/26-27/0418", date: "2026-12-04", supplier: V.kaveri, bank: "50200041874410", lines: kaveriBoxes, po: "PO-IN-2041", terms: "2/30 Net 60", termsDays: 60 }),
   },
   {
     id: "s6",
@@ -258,7 +258,8 @@ export const SAMPLES: Sample[] = [
       date: "2026-12-08",
       supplier: V.vandijk,
       po: "PO-DE-311",
-      terms: "Net 30",
+      terms: "Net 45",
+      termsDays: 45,
       bank: "NL91ABNA0417164300",
       bankCode: "ABNANL2A",
       lines: [
@@ -324,14 +325,14 @@ export const SAMPLES: Sample[] = [
     title: "Gulf Packaging (UAE): VAT not shown in dirhams",
     plant: "Invoice in US dollars with 5% VAT, but the VAT amount isn't also shown in AED as UAE law requires.",
     expect: ["ae-aed-amount"],
-    invoice: make({ entity: "ae", number: "GPL/INV/5521", date: "2026-12-17", supplier: V.gulf, currency: "USD", terms: "Net 30", lines: [{ description: "Stretch film 23 micron, 500mm", itemCode: null, quantity: 300, unit: "roll", unitPrice: 9.8, taxRate: 5 }] }),
+    invoice: make({ entity: "ae", number: "GPL/INV/5521", date: "2026-12-17", supplier: V.gulf, currency: "USD", terms: "Net 60", termsDays: 60, lines: [{ description: "Stretch film 23 micron, 500mm", itemCode: null, quantity: 300, unit: "roll", unitPrice: 9.8, taxRate: 5 }] }),
   },
   {
     id: "s15",
     file: "15-berliner-de-clean.pdf",
     country: "DE",
     title: "Berliner Kartonagen (Germany): correct invoice",
-    plant: "Nothing wrong: valid German VAT number, 19% VAT, matches its PO and goods receipt.",
+    plant: "Nothing wrong: valid German VAT number, 19% VAT, matches its PO and goods receipt; 3% discount within 30 days.",
     expect: [],
     invoice: make({
       entity: "de",
@@ -339,8 +340,8 @@ export const SAMPLES: Sample[] = [
       date: "2026-12-19",
       supplier: V.berliner,
       po: "PO-DE-319",
-      terms: "Net 14",
-      termsDays: 14,
+      terms: "3% 30 days, net 60",
+      termsDays: 60,
       bank: "DE89370400440532013000",
       bankCode: "COBADEFFXXX",
       lines: [{ description: "Shipping cartons 600x400x400, double wall", itemCode: "48191000", quantity: 500, unit: "pcs", unitPrice: 1.86, taxRate: 19 }],
@@ -368,8 +369,8 @@ export const DEMO_RECEIPTS: GoodsReceipt[] = [
 
 /** What the demo "remembers": earlier audits of Kaveri Packaging and Berliner Kartonagen. */
 export const DEMO_MEMORY: VendorMemory[] = [
-  { taxId: V.kaveri.taxId!, name: V.kaveri.name, bankAccount: "50200041874410", invoices: 6, totalBilled: 141600, lastInvoiceNumber: "KPI/26-27/0377", lastSeen: "2026-11-20" },
-  { taxId: V.berliner.taxId!, name: V.berliner.name, bankAccount: "DE89370400440532013000", invoices: 4, totalBilled: 3980, lastInvoiceNumber: "BK-2026-0811", lastSeen: "2026-11-21" },
+  { taxId: V.kaveri.taxId!, name: V.kaveri.name, bankAccount: "50200041874410", invoices: 6, totalBilled: 141600, currency: "INR", lastInvoiceNumber: "KPI/26-27/0377", lastSeen: "2026-11-20" },
+  { taxId: V.berliner.taxId!, name: V.berliner.name, bankAccount: "DE89370400440532013000", invoices: 4, totalBilled: 3980, currency: "EUR", lastInvoiceNumber: "BK-2026-0811", lastSeen: "2026-11-21" },
 ];
 
 export { FALLBACK_FX } from "./fx.js";

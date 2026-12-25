@@ -4,6 +4,10 @@ import { Overview } from "./pages/Overview";
 import { Inbox, InvoiceDetail } from "./pages/Inbox";
 import { AuditRoom, Approvals, Suppliers, SupplierDetail, Reports, ReportDetail } from "./pages/Other";
 import { Settings } from "./pages/Settings";
+import { Payments } from "./pages/Payments";
+import { Orders } from "./pages/Orders";
+import { Tax } from "./pages/Tax";
+import { Splash } from "./three/Splash";
 import { useStore } from "./store";
 
 function useHash() {
@@ -13,7 +17,7 @@ function useHash() {
   );
 }
 
-const TITLES: Record<string, string> = { "": "Overview", inbox: "Inbox", audit: "Audit room", approvals: "Approvals", suppliers: "Suppliers", reports: "Reports", settings: "Settings" };
+const TITLES: Record<string, string> = { "": "Overview", inbox: "Inbox", audit: "Audit room", approvals: "Approvals", payments: "Payments", orders: "Purchase orders", tax: "Tax & filing", suppliers: "Suppliers", reports: "Reports", settings: "Settings" };
 
 export default function App() {
   const hash = useHash();
@@ -23,7 +27,7 @@ export default function App() {
   const first = parts[0] ?? "";
   const numbers = useStore((s) => s.prefs.numbers);
   useEffect(() => {
-    document.title = `${TITLES[first] ?? "Parakh"} · Parakh`;
+    document.title = `${TITLES[first] ?? "Vouch"} · Vouch`;
     window.scrollTo({ top: 0 });
   }, [path, first]);
 
@@ -50,6 +54,15 @@ export default function App() {
     case "settings":
       page = <Settings />;
       break;
+    case "payments":
+      page = <Payments />;
+      break;
+    case "orders":
+      page = <Orders />;
+      break;
+    case "tax":
+      page = <Tax />;
+      break;
     default:
       page = (
         <div className="page">
@@ -58,10 +71,13 @@ export default function App() {
       );
   }
   return (
+    <>
+    <Splash />
     <Shell path={path}>
       <div key={path + numbers} className="page-anim">
         {page}
       </div>
     </Shell>
+    </>
   );
 }

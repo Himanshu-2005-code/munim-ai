@@ -1,6 +1,6 @@
-import type { AuditInput, BuyerProfile, Finding, Invoice, Report, TraceEvent, VendorMemory } from "../../lib/schema";
-import { DEMO_MEMORY, PROFILE, SAMPLES } from "../../lib/samples";
-import type { Decision } from "../components/Decide";
+import type { AuditInput, BuyerProfile, Finding, GoodsReceipt, Invoice, PurchaseOrder, Report, TraceEvent, VendorMemory } from "../../lib/schema";
+import { SAMPLES } from "../../lib/samples";
+import { clean, validateTaxId } from "../../lib/tax";
 
 export const MAX_BYTES = 3_800_000; // Vercel request bodies are capped at 4.5 MB
 
@@ -56,41 +56,15 @@ export async function loadSamples(ids = SAMPLES.map((s) => s.id)): Promise<Doc[]
   );
 }
 
-/* ---------- Saved settings and vendor memory ---------- */
-const KEY = "munim.v1";
-export interface Saved {
-  profile: BuyerProfile;
-  memory: VendorMemory[];
-  demoMemory: boolean;
-  decisions: Decision[];
-  confirmedBanks: string[];
-}
-export function loadSaved(): Saved {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return { decisions: [], confirmedBanks: [], ...(JSON.parse(raw) as Partial<Saved>) } as Saved;
-  } catch {
-    /* ignore */
-  }
-  return { profile: { ...PROFILE }, memory: structuredClone(DEMO_MEMORY), demoMemory: true, decisions: [], confirmedBanks: [] };
-}
-export function save(s: Saved) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
-    /* private mode */
-  }
-}
-
 /**
- * Learn from a finished audit. Parakh never learns a new bank account by itself:
+ * Learn from a finished audit. Vouch never learns a new bank account by itself:
  * if the bank changed, the old one is kept until the user confirms the change.
  */
 export function learn(memory: VendorMemory[], extracted: Record<string, Invoice>, findings: Finding[]): VendorMemory[] {
   const next = structuredClone(memory);
   for (const [label, inv] of Object.entries(extracted)) {
-    const g = inv.supplier.taxId?.toUpperCase().replace(/\s/g, "");
-    if (!g || g.length !== 15 || findings.some((f) => f.invoice === label && (f.code === "supplier-taxid" || f.code === "duplicate" || f.code === "not-tax-invoice"))) continue;
+    const g = clean(inv.supplier.taxId);
+    if (!g || !validateTaxId(g, inv.supplier.country).valid || findings.some((f) => f.invoice === label && (f.code === "supplier-taxid" || f.code === "duplicate" || f.code === "not-tax-invoice"))) continue;
     const bankChanged = findings.some((f) => f.invoice === label && f.code === "bank-changed");
     const v = next.find((m) => m.taxId === g);
     if (v) {
@@ -100,20 +74,27 @@ export function learn(memory: VendorMemory[], extracted: Record<string, Invoice>
       v.lastSeen = inv.invoiceDate ?? v.lastSeen;
       if (!bankChanged && inv.bankAccount) v.bankAccount = inv.bankAccount;
     } else {
-      next.push({ taxId: g, name: inv.supplier.name ?? g, bankAccount: inv.bankAccount, invoices: 1, totalBilled: inv.totals.grandTotal ?? 0, lastInvoiceNumber: inv.invoiceNumber, lastSeen: inv.invoiceDate ?? undefined });
+      next.push({ taxId: g, name: inv.supplier.name ?? g, bankAccount: inv.bankAccount, invoices: 1, totalBilled: inv.totals.grandTotal ?? 0, currency: inv.currency ?? undefined, lastInvoiceNumber: inv.invoiceNumber, lastSeen: inv.invoiceDate ?? undefined });
     }
   }
   return next;
 }
 
 /* ---------- Streaming client ---------- */
-export async function streamAudit(docs: Doc[], profile: BuyerProfile, memory: VendorMemory[], onEvent: (e: TraceEvent) => void, signal?: AbortSignal) {
+export interface AuditRequest {
+  docs: Doc[];
+  profile: BuyerProfile;
+  memory: VendorMemory[];
+  purchaseOrders: PurchaseOrder[];
+  receipts: GoodsReceipt[];
+}
+export async function streamAudit({ docs, profile, memory, purchaseOrders, receipts }: AuditRequest, onEvent: (e: TraceEvent) => void, signal?: AbortSignal) {
   const total = docs.reduce((a, d) => a + d.size, 0);
   if (total > MAX_BYTES) throw new Error("These files are too large together (limit 3.8 MB). Audit fewer at a time.");
   const res = await fetch("/api/audit", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ invoices: docs.map(({ id, name, data, mediaType, text }) => ({ id, name, data, mediaType, text })), profile, memory }),
+    body: JSON.stringify({ invoices: docs.map(({ id, name, data, mediaType, text }) => ({ id, name, data, mediaType, text })), profile, memory, purchaseOrders, receipts, today: localToday() }),
     signal,
   });
   if (!res.ok || !res.body) {
@@ -142,16 +123,75 @@ export async function streamAudit(docs: Doc[], profile: BuyerProfile, memory: Ve
   if (buf.trim()) onEvent(JSON.parse(buf) as TraceEvent);
 }
 
-let numberLocale = "en-IN";
-/** Indian grouping (₹1,09,830) or international (₹109,830), from Settings. */
-export const setNumberStyle = (s: "indian" | "international") => (numberLocale = s === "indian" ? "en-IN" : "en-US");
-export const inr = (n: number | null | undefined) => (n == null ? "—" : `₹${n.toLocaleString(numberLocale, { maximumFractionDigits: 2 })}`);
+/** Today's date where the user is, as YYYY-MM-DD. */
+export const localToday = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+let localStyle = true;
+/** "local": each currency in its own style (₹1,09,830); "international": one style for all (₹109,830). */
+export const setNumberStyle = (s: "local" | "international") => (localStyle = s === "local");
+const fmtCache = new Map<string, Intl.NumberFormat>();
+/** Format an amount in any currency. */
+export function money(n: number | null | undefined, currency = "USD", opts: { compact?: boolean } = {}) {
+  if (n == null || Number.isNaN(n)) return "—";
+  const cur = /^[A-Z]{3}$/.test(currency) ? currency : "USD";
+  const locale = localStyle && cur === "INR" ? "en-IN" : "en-US";
+  const key = `${locale}|${cur}|${opts.compact ? 1 : 0}`;
+  let f = fmtCache.get(key);
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat(locale, { style: "currency", currency: cur, maximumFractionDigits: opts.compact ? 1 : 2, minimumFractionDigits: 0, notation: opts.compact ? "compact" : "standard" });
+    } catch {
+      f = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    }
+    fmtCache.set(key, f);
+  }
+  return f.format(n);
+}
+
+/** Emoji flag for a 2-letter country code. */
+export const flag = (cc?: string | null) => (cc && /^[A-Za-z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "🏳️");
+export const COUNTRY_NAMES: Record<string, string> = { IN: "India", DE: "Germany", GB: "United Kingdom", US: "United States", CA: "Canada", AU: "Australia", SG: "Singapore", AE: "UAE", NL: "Netherlands", FR: "France", IT: "Italy", ES: "Spain", BE: "Belgium", AT: "Austria", IE: "Ireland", PL: "Poland", PT: "Portugal", SE: "Sweden", DK: "Denmark", FI: "Finland", GR: "Greece", CZ: "Czechia", HU: "Hungary", RO: "Romania", LU: "Luxembourg" };
+
+/** Minimal CSV reader (quoted fields, commas, newlines). First row is the header. */
+export function parseCsv(text: string): Array<Record<string, string>> {
+  const rows: string[][] = [];
+  let row: string[] = [],
+    cell = "",
+    q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      if (row.some((x) => x.trim())) rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some((x) => x.trim())) rows.push(row);
+  const head = (rows.shift() ?? []).map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? "").trim()])));
+}
 
 export function reportMarkdown(report: Report, findings: Finding[], extracted: Record<string, Invoice>) {
-  const lines = [`# Parakh audit — ${report.verdict.toUpperCase()}`, "", `**${report.headline}**`, "", report.summary, "", `Input tax credit at risk: **${inr(report.taxAtRisk)}**`, "", "## Invoices", ""];
+  const lines = [`# Vouch audit — ${report.verdict.toUpperCase()}`, "", `**${report.headline}**`, "", report.summary, "", `Tax at risk: **${money(report.taxAtRisk, report.currency ?? "USD")}**`, "", "## Invoices", ""];
   for (const p of report.perInvoice) {
     const inv = extracted[p.invoice];
-    lines.push(`### ${p.invoice} — ${p.status.toUpperCase()}`, inv ? `${inv.supplier.name ?? "?"} · ${inv.invoiceNumber ?? "?"} · ${inv.invoiceDate ?? "?"} · ${inr(inv.totals.grandTotal)}` : "", p.reason, "");
+    lines.push(`### ${p.invoice} — ${p.status.toUpperCase()}`, inv ? `${inv.supplier.name ?? "?"} · ${inv.invoiceNumber ?? "?"} · ${inv.invoiceDate ?? "?"} · ${money(inv.totals.grandTotal, inv.currency ?? "USD")}` : "", p.reason, "");
     for (const f of findings.filter((x) => x.invoice === p.invoice)) lines.push(`- **${f.severity}** (${f.source === "rule" ? "verified by rule" : "AI judgement"}): ${f.title}. ${f.detail}${f.ref ? ` _(${f.ref})_` : ""}`);
     lines.push("");
   }

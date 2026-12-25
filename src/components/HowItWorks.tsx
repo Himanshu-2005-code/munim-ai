@@ -11,7 +11,7 @@ const GUARDS = [
   ["Retries and a backup model", "Each call has a timeout. A failed or rate-limited call retries once, then switches to a second model."],
   ["Graceful degradation", "If every model is down, the audit still finishes: rules still run and the memo is written from a template."],
   ["Verdict owned by code", "Hold, review or pass comes from the findings. The Reporter writes the memo but cannot change the verdict."],
-  ["Memory that can't be poisoned", "Parakh remembers each supplier's bank account, but never learns a changed one without you confirming it."],
+  ["Memory that can't be poisoned", "Vouch remembers each supplier's bank account, but never learns a changed one without you confirming it."],
 ];
 
 /** Architecture and guardrails, for anyone who wants to know why the answer can be trusted. */

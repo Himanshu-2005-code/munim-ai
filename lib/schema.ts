@@ -91,6 +91,9 @@ export interface Entity {
   currency: string;
   /** State or province, where tax depends on it (US, Canada, India) */
   state?: string;
+  /** The entity's own bank account (IBAN where it has one), used in payment files */
+  iban?: string;
+  bic?: string;
 }
 
 export interface BuyerProfile {
@@ -154,8 +157,10 @@ export interface FxTable {
 export const OPTIONAL_CHECKS: Array<{ codes: string[]; label: string; detail: string }> = [
   { codes: ["duplicate", "same-amount"], label: "Duplicate invoices", detail: "Same number, or same supplier and amount, in one batch." },
   { codes: ["split-billing"], label: "Split billing", detail: "Several bills from one supplier that each sit just under your approval limit." },
-  { codes: ["old-rate"], label: "Old GST rates", detail: "12% or 28% on invoices dated on or after 22 Sep 2025." },
-  { codes: ["no-hsn", "bad-hsn"], label: "HSN / SAC codes", detail: "Missing or badly formed HSN/SAC codes on each line." },
+  { codes: ["old-rate"], label: "India: old GST rates", detail: "12% or 28% on invoices dated on or after 22 Sep 2025." },
+  { codes: ["no-hsn", "bad-hsn"], label: "India: HSN / SAC codes", detail: "Missing or badly formed HSN/SAC codes on each line." },
+  { codes: ["us-use-tax"], label: "US: use-tax reminders", detail: "A note when no sales tax was charged on a delivery to a taxing state." },
+  { codes: ["po-no-receipt"], label: "No goods receipt yet", detail: "A note when nothing has been recorded as received against the PO." },
   { codes: ["unusual-amount"], label: "Unusually large bills", detail: "Bills far above the supplier's usual amount." },
   { codes: ["vendor-renamed"], label: "Supplier name changes", detail: "The same GSTIN arriving under a different name." },
   { codes: ["new-vendor"], label: "First invoice from a supplier", detail: "A note to check new GSTINs on the GST portal." },
@@ -167,6 +172,8 @@ export interface VendorMemory {
   bankAccount?: string | null;
   invoices: number;
   totalBilled: number;
+  /** Currency of totalBilled */
+  currency?: string;
   lastInvoiceNumber?: string | null;
   lastSeen?: string;
 }

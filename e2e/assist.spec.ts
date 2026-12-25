@@ -1,7 +1,7 @@
 import { expect, runDemo, test } from "./fixture";
 
 const openVoice = async (page: import("@playwright/test").Page) => {
-  await page.getByRole("button", { name: "Talk to Parakh" }).click();
+  await page.getByRole("button", { name: "Talk to Vouch" }).click();
 };
 
 test("typed command: Clerk proposes, nothing happens until you confirm", async ({ page }) => {
@@ -9,7 +9,7 @@ test("typed command: Clerk proposes, nothing happens until you confirm", async (
   await openVoice(page);
   await page.getByRole("textbox", { name: "Command" }).fill("load the samples and audit them");
   await page.getByRole("button", { name: "Send" }).click();
-  const card = page.getByRole("dialog", { name: "Confirm what Parakh understood" });
+  const card = page.getByRole("dialog", { name: "Confirm what Vouch understood" });
   await expect(card).toContainText("load the sample invoices");
   await expect(card).toContainText("run the audit");
   await card.getByRole("button", { name: "Confirm" }).click();
@@ -20,7 +20,7 @@ test("spoken invoice is shown as editable fields, then joins the batch", async (
   await page.goto("/");
   await openVoice(page);
   await page.getByRole("button", { name: /Invoice from Kaveri Packaging/ }).click();
-  const card = page.getByRole("dialog", { name: "Confirm what Parakh understood" });
+  const card = page.getByRole("dialog", { name: "Confirm what Vouch understood" });
   await expect(card.getByLabel("Supplier")).toHaveValue("Kaveri Packaging");
   await card.getByLabel("Qty").fill("350");
   await card.getByRole("button", { name: "Confirm" }).click();
@@ -50,7 +50,7 @@ test("approvals: paying a held invoice needs a reason; queries draft a message; 
   await expect(page.locator(".log-table")).toContainText("Queried");
   const dl = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export CSV" }).click();
-  expect((await dl).suggestedFilename()).toBe("parakh-decisions.csv");
+  expect((await dl).suggestedFilename()).toBe("vouch-decisions.csv");
 });
 
 test("a changed bank account is only learned after you confirm the phone check", async ({ page }) => {
@@ -72,17 +72,17 @@ test("voice-style decision opens the invoice with the right confirmation", async
   await openVoice(page);
   await page.getByRole("textbox", { name: "Command" }).fill("hold Vista Facility invoice");
   await page.getByRole("button", { name: "Send" }).click();
-  await page.getByRole("dialog", { name: "Confirm what Parakh understood" }).getByRole("button", { name: "Confirm" }).click();
+  await page.getByRole("dialog", { name: "Confirm what Vouch understood" }).getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL(/#\/inbox\//);
   await expect(page.getByRole("dialog", { name: "Put this invoice on hold?" })).toBeVisible();
 });
 
 test("Hindi: a Devanagari command is understood, answered in Hindi, and opens the invoice", async ({ page }) => {
   await runDemo(page);
-  await page.getByRole("button", { name: "Talk to Parakh" }).click();
+  await page.getByRole("button", { name: "Talk to Vouch" }).click();
   await page.getByRole("textbox", { name: "Command" }).fill("विस्टा का बिल होल्ड करो");
   await page.getByRole("button", { name: "Send" }).click();
-  const card = page.getByRole("dialog", { name: "Confirm what Parakh understood" });
+  const card = page.getByRole("dialog", { name: "Confirm what Vouch understood" });
   await expect(card).toContainText("मैंने समझा");
   await expect(card).toContainText("Vista का बिल होल्ड करना");
   await card.getByRole("button", { name: "Confirm" }).click();
@@ -91,9 +91,9 @@ test("Hindi: a Devanagari command is understood, answered in Hindi, and opens th
 
 test("Hindi: a spoken invoice with Hindi numbers becomes editable fields", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Talk to Parakh" }).click();
+  await page.getByRole("button", { name: "Talk to Vouch" }).click();
   await page.getByRole("button", { name: /कावेरी का बिल/ }).click();
-  const card = page.getByRole("dialog", { name: "Confirm what Parakh understood" });
+  const card = page.getByRole("dialog", { name: "Confirm what Vouch understood" });
   await expect(card.getByLabel("Supplier")).toHaveValue("Kaveri");
   await expect(card.getByLabel("Qty")).toHaveValue("300");
 });

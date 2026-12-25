@@ -1,16 +1,22 @@
 import { useRef, useState, type ReactNode } from "react";
 import { DownloadSimple, UploadSimple, Trash, ArrowsClockwise, Storefront, CheckCircle, Warning } from "@phosphor-icons/react";
-import { OPTIONAL_CHECKS } from "../../lib/schema";
-import { validateTaxId as validateGstin } from "../../lib/tax";
-import { deleteAllData, exportData, forgetMemory, importData, navigate, resetDemo, setPrefs, setProfile, toast, useStore, type Prefs } from "../store";
-import { inr, saveFile } from "../lib/client";
+import { Plus } from "@phosphor-icons/react";
+import { OPTIONAL_CHECKS, type Entity } from "../../lib/schema";
+import { entitiesOf, regionOfCountry, validateTaxId } from "../../lib/tax";
+import { CURRENCIES } from "../../lib/fx";
+import { deleteAllData, exportData, forgetMemory, importData, navigate, refreshFx, removeEntity, resetDemo, saveEntity, setPrefs, setProfile, toast, useStore, type Prefs } from "../store";
+import { COUNTRY_NAMES, flag, money, saveFile } from "../lib/client";
+import { VOICE_LANGS } from "../components/CommandBar";
 
 const SECTIONS = [
-  ["business", "Business"],
-  ["checks", "GST checks"],
+  ["business", "Companies"],
+  ["money", "Money"],
+  ["orders", "Purchase orders"],
+  ["checks", "Tax checks"],
   ["approvals", "Approvals"],
   ["messages", "Supplier messages"],
   ["look", "Look and feel"],
+  ["motion", "Motion and 3D"],
   ["voice", "Voice"],
   ["data", "Your data"],
 ] as const;
@@ -66,7 +72,7 @@ export function Settings() {
   const decisions = useStore((s) => s.decisions);
   const fileRef = useRef<HTMLInputElement>(null);
   const [limitText, setLimitText] = useState(String(profile.approvalLimit ?? ""));
-  const g = profile.taxId ? validateGstin(profile.taxId) : null;
+  const fx = useStore((s) => s.fx);
   const skip = new Set(profile.skipChecks ?? []);
   const p = <K extends keyof Prefs>(k: K) => (v: Prefs[K]) => setPrefs({ [k]: v } as Partial<Prefs>);
 
@@ -88,20 +94,70 @@ export function Settings() {
         </nav>
         <div className="set-body">
           <section id="set-business" className="set-sec">
-            <h2>Business</h2>
-            <Field label="Business name">
+            <h2>Companies</h2>
+            <p className="set-intro">Each invoice is checked under the tax rules of the company it is billed to. Vouch matches companies by tax number, then by name.</p>
+            <Field label="Group or business name">
               <input value={profile.name ?? ""} onChange={(e) => setProfile({ name: e.target.value })} />
             </Field>
-            <Field label="Your GSTIN" hint={g ? <span className={g.valid ? "okc" : "badc"}>{g.valid ? `Valid · ${g.state} · ${g.entity}` : g.problems[0]}</span> : "Invoices billed to a different GSTIN are flagged."}>
-              <input className="mono" maxLength={15} value={profile.taxId ?? ""} onChange={(e) => setProfile({ taxId: e.target.value.toUpperCase().trim() })} />
+            <EntityEditor />
+          </section>
+
+          <section id="set-money" className="set-sec">
+            <h2>Money</h2>
+            <Field label="Home currency" hint={`Dashboards, the approval limit and tax at risk use this. Rates: ${fx.source}, ${fx.date}.`}>
+              <select value={profile.homeCurrency ?? "USD"} onChange={(e) => setProfile({ homeCurrency: e.target.value })}>
+                {CURRENCIES.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+            <div className="set-row">
+              <span className="set-label">
+                <span>Exchange rates</span>
+                <small>Daily reference rates from the European Central Bank; built-in rates if offline.</small>
+              </span>
+              <button className="ghost small" onClick={() => refreshFx(true)}>
+                <ArrowsClockwise size={14} aria-hidden="true" /> Update now
+              </button>
+            </div>
+            <Field label="Default payment terms (days)" hint="Used when an invoice shows no due date or terms.">
+              <input inputMode="numeric" value={profile.defaultTermsDays ?? 30} onChange={(e) => setProfile({ defaultTermsDays: Math.min(365, Number(e.target.value.replace(/\D/g, "")) || 0) })} />
             </Field>
           </section>
 
-          <section id="set-checks" className="set-sec">
-            <h2>GST checks</h2>
-            <p className="set-intro">GSTIN check digits, tax maths, place of supply and changed bank accounts are always checked.</p>
+          <section id="set-orders" className="set-sec">
+            <h2>Purchase orders</h2>
             <Choice
-              label="Missing e-invoice number (IRN)"
+              label="Price tolerance"
+              hint="How much above the PO price an invoice may be before it's flagged."
+              value={String(profile.priceTolerance ?? 2)}
+              options={[
+                ["0", "Exact"],
+                ["2", "2%"],
+                ["5", "5%"],
+                ["10", "10%"],
+              ]}
+              onChange={(v) => setProfile({ priceTolerance: Number(v) })}
+            />
+            <Choice
+              label="Quantity over receipt"
+              hint="Billing for more than was delivered."
+              value={String(profile.qtyTolerance ?? 0)}
+              options={[
+                ["0", "Never"],
+                ["5", "Up to 5%"],
+                ["10", "Up to 10%"],
+              ]}
+              onChange={(v) => setProfile({ qtyTolerance: Number(v) })}
+            />
+            <Toggle label="Every invoice must quote a PO" hint="Invoices without a PO number go to review." checked={!!profile.requirePo} onChange={(v) => setProfile({ requirePo: v })} />
+          </section>
+
+          <section id="set-checks" className="set-sec">
+            <h2>Tax checks</h2>
+            <p className="set-intro">Tax-number check digits, tax maths, local tax rules and changed bank accounts are always checked.</p>
+            <Choice
+              label="India: missing e-invoice number (IRN)"
               hint="E-invoicing is required for suppliers above ₹5 crore turnover."
               value={profile.irn ?? "info"}
               options={[
@@ -144,7 +200,7 @@ export function Settings() {
 
           <section id="set-approvals" className="set-sec">
             <h2>Approvals</h2>
-            <Field label="Approval limit (₹)" hint={profile.approvalLimit ? `Bills split to stay just under ${inr(profile.approvalLimit)} are flagged.` : "Leave empty to skip split-billing checks."}>
+            <Field label={`Approval limit (${profile.homeCurrency ?? "USD"})`} hint={profile.approvalLimit ? `Bills split to stay just under ${money(profile.approvalLimit, profile.homeCurrency ?? "USD")} are flagged.` : "Leave empty to skip split-billing checks."}>
               <input
                 inputMode="numeric"
                 value={limitText}
@@ -161,7 +217,7 @@ export function Settings() {
 
           <section id="set-messages" className="set-sec">
             <h2>Supplier messages</h2>
-            <p className="set-intro">Used to sign the messages Parakh drafts when you ask a supplier to fix an invoice.</p>
+            <p className="set-intro">Used to sign the messages Vouch drafts when you ask a supplier to fix an invoice.</p>
             <Field label="Your name">
               <input value={prefs.signName} placeholder="e.g. Himanshu, Accounts" onChange={(e) => setPrefs({ signName: e.target.value })} />
             </Field>
@@ -202,14 +258,31 @@ export function Settings() {
               onChange={p("density")}
             />
             <Choice
-              label="Amounts"
+              label="Number style"
+              hint="Local writes rupees the Indian way."
               value={prefs.numbers}
               options={[
-                ["indian", "₹1,09,830"],
-                ["international", "₹109,830"],
+                ["local", "Local (₹1,09,830)"],
+                ["international", "International (₹109,830)"],
               ]}
               onChange={p("numbers")}
             />
+          </section>
+
+          <section id="set-motion" className="set-sec">
+            <h2>Motion and 3D</h2>
+            <Choice
+              label="Animations"
+              hint="Reduced keeps the 3D scene still. Your device's reduce-motion setting is always respected."
+              value={prefs.motion}
+              options={[
+                ["full", "Full"],
+                ["reduced", "Reduced"],
+                ["off", "Off"],
+              ]}
+              onChange={p("motion")}
+            />
+            <Toggle label="Opening animation" hint="Plays each time you open Vouch. Any key skips it." checked={prefs.intro} onChange={p("intro")} />
           </section>
 
           <section id="set-voice" className="set-sec">
@@ -217,10 +290,7 @@ export function Settings() {
             <Choice
               label="Language you speak in"
               value={prefs.voiceLang}
-              options={[
-                ["en-IN", "English"],
-                ["hi-IN", "हिंदी / Hinglish"],
-              ]}
+              options={VOICE_LANGS}
               onChange={p("voiceLang")}
             />
             <Toggle label="Read replies aloud" checked={prefs.speakReplies} onChange={p("speakReplies")} />
@@ -232,7 +302,7 @@ export function Settings() {
               Everything stays in this browser: {memory.length} supplier{memory.length === 1 ? "" : "s"}, {audits.length} audit{audits.length === 1 ? "" : "s"} and {decisions.length} decision{decisions.length === 1 ? "" : "s"}. Invoices are sent to the AI model only while an audit runs.
             </p>
             <div className="btn-row">
-              <button className="ghost" onClick={() => saveFile(`parakh-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), "application/json")}>
+              <button className="ghost" onClick={() => saveFile(`vouch-backup-${new Date().toISOString().slice(0, 10)}.json`, exportData(), "application/json")}>
                 <DownloadSimple size={16} aria-hidden="true" /> Download backup
               </button>
               <button className="ghost" onClick={() => fileRef.current?.click()}>
@@ -280,9 +350,9 @@ export function Settings() {
             <div className="danger-zone">
               <div>
                 <b>Delete everything</b>
-                <small>Removes all Parakh data from this browser. This can't be undone.</small>
+                <small>Removes all Vouch data from this browser. This can't be undone.</small>
               </div>
-              <button className="ghost danger" onClick={() => confirm("Delete all Parakh data from this browser? This can't be undone.") && deleteAllData()}>
+              <button className="ghost danger" onClick={() => confirm("Delete all Vouch data from this browser? This can't be undone.") && deleteAllData()}>
                 <Trash size={16} aria-hidden="true" /> Delete
               </button>
             </div>
@@ -301,5 +371,87 @@ export function Settings() {
         </div>
       </div>
     </div>
+  );
+}
+
+const COUNTRIES = Object.keys(COUNTRY_NAMES);
+
+/** Add, edit and remove the business's companies. Tax numbers are checked as you type. */
+function EntityEditor() {
+  const profile = useStore((s) => s.profile);
+  const list = entitiesOf(profile);
+  return (
+    <div className="entities">
+      {list.map((e) => (
+        <EntityRow key={e.id} e={e} />
+      ))}
+      <button
+        className="ghost small"
+        onClick={() => saveEntity({ id: `e${Date.now().toString(36)}`, name: "New company", country: "US", currency: "USD" })}
+      >
+        <Plus size={14} aria-hidden="true" /> Add a company
+      </button>
+    </div>
+  );
+}
+
+function EntityRow({ e }: { e: Entity }) {
+  const v = e.taxId ? validateTaxId(e.taxId, e.country) : null;
+  const region = regionOfCountry(e.country);
+  const up = (patch: Partial<Entity>) => saveEntity({ ...e, ...patch });
+  return (
+    <fieldset className="entity">
+      <legend>
+        {flag(e.country)} {e.name}
+      </legend>
+      <label>
+        Name
+        <input value={e.name} onChange={(x) => up({ name: x.target.value })} />
+      </label>
+      <label>
+        Country
+        <select
+          value={e.country}
+          onChange={(x) => {
+            const r = regionOfCountry(x.target.value);
+            up({ country: x.target.value, currency: r?.currency ?? e.currency });
+          }}
+        >
+          {COUNTRIES.map((c) => (
+            <option key={c} value={c}>
+              {COUNTRY_NAMES[c]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {region?.idLabel ?? "Tax number"}
+        <input className="mono" value={e.taxId ?? ""} onChange={(x) => up({ taxId: x.target.value.toUpperCase().trim() || undefined })} />
+        {v && <small className={v.valid ? "okc" : "badc"}>{v.valid ? `Valid${v.state ? ` · ${v.state}` : ""}${v.entity ? ` · ${v.entity}` : ""}` : v.problems[0]}</small>}
+      </label>
+      <label>
+        Currency
+        <select value={e.currency} onChange={(x) => up({ currency: x.target.value })}>
+          {CURRENCIES.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      {(e.country === "US" || e.country === "CA" || e.country === "IN" || e.country === "AU") && (
+        <label>
+          State / province
+          <input value={e.state ?? ""} onChange={(x) => up({ state: x.target.value || undefined })} />
+        </label>
+      )}
+      {e.currency === "EUR" && (
+        <label>
+          Your IBAN (for SEPA files)
+          <input className="mono" value={e.iban ?? ""} onChange={(x) => up({ iban: x.target.value.toUpperCase().replace(/\s/g, "") || undefined })} />
+        </label>
+      )}
+      <button className="icon danger-icon" aria-label={`Remove ${e.name}`} onClick={() => confirm(`Remove ${e.name}?`) && removeEntity(e.id)}>
+        <Trash size={16} />
+      </button>
+    </fieldset>
   );
 }

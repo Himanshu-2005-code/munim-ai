@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, ShieldCheck, Warning, Storefront, SealCheck } from "@phosphor-icons/react";
-import { useSender, addFiles, addSamples, decide, navigate, removeDoc, runAudit, setRequest, stopAudit, useStore, bankKey } from "../store";
+import { latestRecords, recordInfo, useSender, addFiles, addSamples, decide, navigate, removeDoc, runAudit, setRequest, stopAudit, useStore, bankKey } from "../store";
 import { SAMPLES } from "../../lib/samples";
 import { validateTaxId as validateGstin } from "../../lib/tax";
-import { inr, reportMarkdown, saveFile } from "../lib/client";
+import { money, reportMarkdown, saveFile, flag } from "../lib/client";
+import { quickBooksCsv, spendBy, tallyXml, xeroCsv } from "../../lib/finance";
+import { entitiesOf } from "../../lib/tax";
+import { Columns, HBars } from "../ui/Charts";
 import { AGENTS, AgentIcon } from "../components/AgentIcon";
 import { Trace } from "../components/Trace";
 import { DecisionBar, decisionsCsv } from "../components/Decide";
@@ -65,7 +68,7 @@ export function AuditRoom() {
             <input type="file" multiple accept="application/pdf,image/*,text/plain" onChange={(e) => e.target.files && addFiles(e.target.files)} />
           </label>
           <button className="sample-btn" onClick={addSamples} disabled={phase === "running"}>
-            <Lightning size={18} weight="fill" aria-hidden="true" /> Load the 9 sample invoices (with planted problems)
+            <Lightning size={18} weight="fill" aria-hidden="true" /> Load 15 sample invoices from 6 countries (with planted problems)
           </button>
           {docs.length > 0 && (
             <ul className="doc-list">
@@ -74,7 +77,7 @@ export function AuditRoom() {
                 return (
                   <li key={d.id}>
                     <span className="ln">{String(i + 1).padStart(2, "0")}</span>
-                    {d.id.startsWith("v") ? <Microphone size={18} weight="duotone" aria-hidden="true" /> : <FilePdf size={18} weight="duotone" aria-hidden="true" />}
+                    {s ? <span className="flag" aria-hidden="true">{flag(s.country)}</span> : d.id.startsWith("v") ? <Microphone size={18} weight="duotone" aria-hidden="true" /> : <FilePdf size={18} weight="duotone" aria-hidden="true" />}
                     <span className="dn">
                       {s ? (
                         <a href={`/samples/${s.file}`} target="_blank" rel="noreferrer">
@@ -153,7 +156,7 @@ export function Approvals() {
       <div className="page-head">
         <div>
           <h1>Approvals</h1>
-          <p className="sub">Exceptions first. Paying anything Parakh flagged needs a reason, and every decision is logged.</p>
+          <p className="sub">Exceptions first. Paying anything Vouch flagged needs a reason, and every decision is logged.</p>
         </div>
       </div>
       {!invoices.length ? (
@@ -181,7 +184,7 @@ export function Approvals() {
                     <button className="link-plain qtitle" onClick={() => navigate(`/inbox/${encodeURIComponent(r.id)}`)}>
                       {r.invoice.supplier.name}
                     </button>
-                    <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
+                    <span className="amt">{money(r.invoice.totals.grandTotal, r.invoice.currency ?? "USD")}</span>
                   </header>
                   <p className="sub">
                     {r.invoice.invoiceNumber} · {r.invoice.invoiceDate}
@@ -211,7 +214,7 @@ export function Approvals() {
                       <button className="link-plain qtitle" onClick={() => navigate(`/inbox/${encodeURIComponent(r.id)}`)}>
                         {r.invoice.supplier.name}
                       </button>
-                      <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
+                      <span className="amt">{money(r.invoice.totals.grandTotal, r.invoice.currency ?? "USD")}</span>
                     </header>
                     <p className="sub">{r.invoice.invoiceNumber} · no problems found</p>
                     <DecisionBar id={r.id} label={r.label} inv={r.invoice} status="pass" findings={r.findings} current={undefined} from={sender} onDecide={decide} />
@@ -235,14 +238,14 @@ export function Suppliers() {
       <div className="page-head">
         <div>
           <h1>Suppliers</h1>
-          <p className="sub">What Parakh remembers about each supplier. Used to catch changed bank accounts and unusual bills.</p>
+          <p className="sub">What Vouch remembers about each supplier. Used to catch changed bank accounts and unusual bills.</p>
         </div>
       </div>
       {!memory.length ? (
         <div className="empty-state">
           <Storefront size={48} weight="duotone" aria-hidden="true" />
           <h2>No suppliers yet</h2>
-          <p>Parakh learns suppliers from your audits.</p>
+          <p>Vouch learns suppliers from your audits.</p>
         </div>
       ) : (
         <div className="table-card" tabIndex={0} role="region" aria-label="Table">
@@ -250,7 +253,7 @@ export function Suppliers() {
             <thead>
               <tr>
                 <th>Supplier</th>
-                <th>GSTIN</th>
+                <th>Tax number</th>
                 <th className="num">Invoices</th>
                 <th className="num">Billed</th>
                 <th>Bank account</th>
@@ -265,14 +268,19 @@ export function Suppliers() {
                 return (
                   <tr key={m.taxId} className="clickable" onClick={() => navigate(`/suppliers/${m.taxId}`)}>
                     <td>
-                      <b>{m.name}</b>
-                      <small>{v.state ?? ""}</small>
+                      <b>
+                        <span className="flag" aria-hidden="true">{flag(v.country)}</span> {m.name}
+                      </b>
+                      <small>
+                        {v.label}
+                        {v.state ? ` · ${v.state}` : v.entity ? ` · ${v.entity}` : ""}
+                      </small>
                     </td>
                     <td className="mono">
-                      {m.taxId} {v.valid ? <CheckCircle size={14} weight="fill" className="okc" aria-label="valid GSTIN" /> : <Warning size={14} weight="fill" className="badc" aria-label="invalid GSTIN" />}
+                      {m.taxId} {v.valid ? <CheckCircle size={14} weight="fill" className="okc" aria-label="valid tax number" /> : <Warning size={14} weight="fill" className="badc" aria-label="invalid tax number" />}
                     </td>
                     <td className="num">{m.invoices}</td>
-                    <td className="num">{inr(m.totalBilled)}</td>
+                    <td className="num">{money(m.totalBilled, m.currency ?? "USD")}</td>
                     <td className="mono">…{(m.bankAccount ?? "").slice(-4) || "—"}</td>
                     <td>{issues ? <span className="issues i-hold">{issues} on hold</span> : <span className="muted">None</span>}</td>
                   </tr>
@@ -303,7 +311,9 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
         <div>
           <h1>{m?.name ?? recs[0]?.invoice.supplier.name ?? taxId}</h1>
           <p className="sub mono">
-            {taxId} · {v.state} · {v.entity}
+            {flag(v.country)} {taxId} · {v.label}
+            {v.state ? ` · ${v.state}` : ""}
+            {v.entity ? ` · ${v.entity}` : ""}
           </p>
         </div>
       </div>
@@ -313,7 +323,7 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
           <span className="kl">Invoices seen</span>
         </div>
         <div className="kpi">
-          <span className="kv">{inr(m?.totalBilled ?? 0)}</span>
+          <span className="kv">{money(m?.totalBilled ?? 0, m?.currency ?? recs[0]?.invoice.currency ?? "USD")}</span>
           <span className="kl">Total billed</span>
         </div>
         <div className="kpi">
@@ -322,7 +332,7 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
         </div>
         <div className="kpi">
           <span className="kv">{v.valid ? "Valid" : "Invalid"}</span>
-          <span className="kl">GSTIN check</span>
+          <span className="kl">{v.label} check</span>
         </div>
       </div>
       {accounts.length > 1 && (
@@ -348,7 +358,7 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
               <button className="link-plain" onClick={() => navigate(`/inbox/${encodeURIComponent(r.id)}`)}>
                 {r.invoice.invoiceNumber} · {r.invoice.invoiceDate}
               </button>
-              <span className="amt">{inr(r.invoice.totals.grandTotal)}</span>
+              <span className="amt">{money(r.invoice.totals.grandTotal, r.invoice.currency ?? "USD")}</span>
               <span className="mono muted">bank …{(r.invoice.bankAccount ?? "").slice(-4) || "—"}{confirmed.includes(bankKey(r.invoice)) ? " ✓" : ""}</span>
             </li>
           ))}
@@ -363,14 +373,62 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
 export function Reports() {
   const audits = useStore((s) => s.audits);
   const decisions = useStore((s) => s.decisions);
+  const state = useStore((s) => s);
+  const list = latestRecords(state.invoices);
+  const home = state.profile.homeCurrency ?? "USD";
+  const info = new Map(list.map((r) => [r.id, recordInfo(r, state)]));
+  const approved = list.filter((r) => decisions.some((d) => d.key === r.id && d.decision === "pay"));
+  const scope = approved.length ? approved : list;
+  const items = scope.map((r) => ({ inv: r.invoice, due: info.get(r.id)!.due }));
+  const bySupplier = spendBy(list, (r) => r.invoice.supplier.name ?? "?", (r) => info.get(r.id)!.totalHome).slice(0, 8);
+  const byMonth = spendBy(list, (r) => (r.invoice.invoiceDate ?? "????-??").slice(0, 7), (r) => info.get(r.id)!.totalHome).sort((a, b) => a.key.localeCompare(b.key));
+  const india = list.filter((r) => info.get(r.id)!.region?.id === "IN");
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>Reports</h1>
-          <p className="sub">Audit memos and the full decision log.</p>
+          <p className="sub">Exports for your ledger, spend analytics, audit memos and the decision log.</p>
         </div>
       </div>
+      {list.length > 0 && (
+        <>
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Send to your accounting system</h2>
+              <span className="muted small">{approved.length ? `${approved.length} approved invoices` : `All ${list.length} invoices (none approved yet)`}</span>
+            </div>
+            <div className="export-grid">
+              <button className="export-card" onClick={() => saveFile("vouch-quickbooks-bills.csv", quickBooksCsv(items), "text/csv")}>
+                <b>QuickBooks</b>
+                <small>Bills import (CSV)</small>
+              </button>
+              <button className="export-card" onClick={() => saveFile("vouch-xero-bills.csv", xeroCsv(items), "text/csv")}>
+                <b>Xero</b>
+                <small>Bills import (CSV)</small>
+              </button>
+              <button className="export-card" disabled={!india.length} onClick={() => saveFile("vouch-tally-purchases.xml", tallyXml(india.filter((r) => scope.includes(r)).map((r) => ({ inv: r.invoice })), entitiesOf(state.profile).find((e) => e.country === "IN")?.name ?? "Company"), "application/xml")}>
+                <b>Tally Prime</b>
+                <small>{india.length ? "Purchase vouchers (XML)" : "For Indian companies"}</small>
+              </button>
+              <button className="export-card" onClick={() => saveFile("vouch-decisions.csv", decisionsCsv(decisions), "text/csv")} disabled={!decisions.length}>
+                <b>Decision log</b>
+                <small>Audit trail (CSV)</small>
+              </button>
+            </div>
+          </section>
+          <div className="grid2">
+            <section className="panel">
+              <h2>Top suppliers by spend</h2>
+              <HBars title={`Spend by supplier in ${home}`} format={(n) => money(n, home, { compact: n >= 100000 })} data={bySupplier.map((x) => ({ label: x.key, value: x.total }))} />
+            </section>
+            <section className="panel">
+              <h2>Spend by invoice month</h2>
+              <Columns title={`Spend by month in ${home}`} format={(n) => money(n, home)} data={byMonth.map((x) => ({ label: x.key, value: x.total }))} height={140} />
+            </section>
+          </div>
+        </>
+      )}
       <section className="panel">
         <h2>Audit runs</h2>
         {!audits.length ? (
@@ -383,7 +441,7 @@ export function Reports() {
                   <th>When</th>
                   <th>Verdict</th>
                   <th className="num">Invoices</th>
-                  <th className="num">ITC at risk</th>
+                  <th className="num">Tax at risk</th>
                   <th className="num">Time</th>
                   <th className="num">Cost</th>
                 </tr>
@@ -396,7 +454,7 @@ export function Reports() {
                       <span className={`pill p-${a.report.verdict === "clear" ? "pass" : a.report.verdict}`}>{a.report.verdict.toUpperCase()}</span>
                     </td>
                     <td className="num">{a.report.perInvoice.length}</td>
-                    <td className="num">{inr(a.report.taxAtRisk)}</td>
+                    <td className="num">{money(a.report.taxAtRisk, a.report.currency ?? "USD")}</td>
                     <td className="num">{(a.durationMs / 1000).toFixed(1)}s</td>
                     <td className="num">${a.report.usage.costUsd.toFixed(4)}</td>
                   </tr>
@@ -409,7 +467,7 @@ export function Reports() {
       <section className="panel">
         <div className="panel-head">
           <h2>Decision log</h2>
-          <button className="ghost small" disabled={!decisions.length} onClick={() => saveFile("parakh-decisions.csv", decisionsCsv(decisions), "text/csv")}>
+          <button className="ghost small" disabled={!decisions.length} onClick={() => saveFile("vouch-decisions.csv", decisionsCsv(decisions), "text/csv")}>
             <DownloadSimple size={16} aria-hidden="true" /> Export CSV
           </button>
         </div>
@@ -424,7 +482,7 @@ export function Reports() {
                   <th>Supplier</th>
                   <th>Invoice</th>
                   <th className="num">Amount</th>
-                  <th>Parakh said</th>
+                  <th>Vouch said</th>
                   <th>Decision</th>
                   <th>Reason</th>
                 </tr>
@@ -435,7 +493,7 @@ export function Reports() {
                     <td>{new Date(d.at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td>
                     <td>{d.supplier}</td>
                     <td>{d.number}</td>
-                    <td className="num">{inr(d.amount)}</td>
+                    <td className="num">{money(d.amount, d.currency ?? "USD")}</td>
                     <td>
                       <span className={`pill p-${d.auditStatus}`}>{d.auditStatus}</span>
                     </td>
@@ -478,7 +536,7 @@ export function ReportDetail({ id }: { id: string }) {
         <span className="spacer" />
         <button
           className="ghost small"
-          onClick={() => saveFile(`parakh-audit-${id}.md`, md(), "text/markdown")}
+          onClick={() => saveFile(`vouch-audit-${id}.md`, md(), "text/markdown")}
         >
           <DownloadSimple size={16} aria-hidden="true" /> Download memo
         </button>
@@ -497,8 +555,8 @@ export function ReportDetail({ id }: { id: string }) {
         </header>
         <dl className="figures">
           <div>
-            <dt>Input tax credit at risk</dt>
-            <dd className="risk">{inr(r.taxAtRisk)}</dd>
+            <dt>Tax at risk</dt>
+            <dd className="risk">{money(r.taxAtRisk, r.currency ?? "USD")}</dd>
           </div>
           <div>
             <dt>Invoices</dt>

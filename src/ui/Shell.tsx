@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { LogoMark } from "./Logo";
+import { entitiesOf } from "../../lib/tax";
+import { localToday } from "../lib/client";
 import {
   SquaresFour,
   Tray,
@@ -6,6 +9,9 @@ import {
   SealCheck,
   Storefront,
   ChartBar,
+  Wallet,
+  ClipboardText,
+  Receipt,
   GearSix,
   MagnifyingGlass,
   Plus,
@@ -21,24 +27,33 @@ import {
   Warning,
   Info,
 } from "@phosphor-icons/react";
-import { addFiles, addSamples, applyActions, navigate, resetDemo, runAudit, useStore, type State } from "../store";
+import { addFiles, addSamples, applyActions, latestRecords, navigate, recordInfo, resetDemo, runAudit, useStore, type State } from "../store";
 import { Menu } from "./Menu";
 import { CommandBar } from "../components/CommandBar";
 
 export const NAV = [
-  { to: "/", label: "Overview", Icon: SquaresFour },
-  { to: "/inbox", label: "Inbox", Icon: Tray },
-  { to: "/audit", label: "Audit room", Icon: Robot },
-  { to: "/approvals", label: "Approvals", Icon: SealCheck },
-  { to: "/suppliers", label: "Suppliers", Icon: Storefront },
-  { to: "/reports", label: "Reports", Icon: ChartBar },
-  { to: "/settings", label: "Settings", Icon: GearSix },
+  { to: "/", label: "Overview", Icon: SquaresFour, group: "Work" },
+  { to: "/inbox", label: "Inbox", Icon: Tray, group: "Work" },
+  { to: "/audit", label: "Audit room", Icon: Robot, group: "Work" },
+  { to: "/approvals", label: "Approvals", Icon: SealCheck, group: "Work" },
+  { to: "/payments", label: "Payments", Icon: Wallet, group: "Money" },
+  { to: "/orders", label: "Purchase orders", Icon: ClipboardText, group: "Money" },
+  { to: "/tax", label: "Tax & filing", Icon: Receipt, group: "Money" },
+  { to: "/suppliers", label: "Suppliers", Icon: Storefront, group: "Records" },
+  { to: "/reports", label: "Reports", Icon: ChartBar, group: "Records" },
+  { to: "/settings", label: "Settings", Icon: GearSix, group: "Records" },
 ] as const;
 
+const dueSoonCount = (s: State) => {
+  const today = localToday();
+  const week = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10);
+  return latestRecords(s.invoices).filter((r) => !s.paid[r.id] && s.decisions.some((d) => d.key === r.id && d.decision === "pay") && (recordInfo(r, s).due ?? "9999") <= week).length;
+};
 const pendingCount = (s: State) => s.invoices.filter((r) => r.status !== "pass" && !s.decisions.some((d) => d.key === r.id)).length;
 
 export function Shell({ path, children }: { path: string; children: React.ReactNode }) {
   const pending = useStore(pendingCount);
+  const dueSoon = useStore(dueSoonCount);
   const phase = useStore((s) => s.phase);
   const docs = useStore((s) => s.docs.length);
   const [drawerAt, setDrawerAt] = useState<string | null>(null);
@@ -71,23 +86,22 @@ export function Shell({ path, children }: { path: string; children: React.ReactN
       </a>
       <aside className="side" aria-label="Main navigation">
         <div className="side-brand">
-          <span className="seal" aria-hidden="true">
-            प
-          </span>
+          <LogoMark size={36} />
           <span>
-            <b>Parakh</b>
-            <small>GST audit agents</small>
+            <b>Vouch</b>
+            <small>AI accounts payable</small>
           </span>
           <button className="icon only-mobile" onClick={() => setDrawer(false)} aria-label="Close menu">
             <X size={20} />
           </button>
         </div>
         <nav>
-          {NAV.map(({ to, label, Icon }) => {
+          {NAV.map(({ to, label, Icon, group }, i) => {
             const on = to === "/" ? section === "/" : section === to;
             return (
+              <Fragment key={to}>
+              {(i === 0 || NAV[i - 1].group !== group) && <span className="nav-group">{group}</span>}
               <a
-                key={to}
                 href={`#${to}`}
                 className={on ? "on" : ""}
                 aria-current={on ? "page" : undefined}
@@ -100,7 +114,9 @@ export function Shell({ path, children }: { path: string; children: React.ReactN
                 <span>{label}</span>
                 {to === "/approvals" && pending > 0 && <em className="badge">{pending}</em>}
                 {to === "/audit" && phase === "running" && <em className="live" aria-label="running" />}
+                {to === "/payments" && dueSoon > 0 && <em className="badge warn">{dueSoon}</em>}
               </a>
+              </Fragment>
             );
           })}
         </nav>
@@ -119,7 +135,7 @@ export function Shell({ path, children }: { path: string; children: React.ReactN
             <kbd>Ctrl K</kbd>
           </button>
           <div className="top-actions">
-            <button className={`icon-pill ${voice ? "on" : ""}`} onClick={() => setVoice((v) => !v)} aria-label="Talk to Parakh" aria-expanded={voice}>
+            <button className={`icon-pill ${voice ? "on" : ""}`} onClick={() => setVoice((v) => !v)} aria-label="Talk to Vouch" aria-expanded={voice}>
               <Microphone size={20} weight="fill" aria-hidden="true" />
             </button>
             <Notifications />
@@ -180,7 +196,9 @@ function BusinessCard() {
             <Buildings size={20} weight="duotone" aria-hidden="true" />
             <span>
               <b>{profile.name ?? "Your business"}</b>
-              <small>{profile.taxId ?? "GSTIN not set"}</small>
+              <small>
+                {entitiesOf(profile).length} compan{entitiesOf(profile).length === 1 ? "y" : "ies"} · {profile.homeCurrency ?? "USD"}
+              </small>
             </span>
           </>
         }
@@ -248,7 +266,7 @@ function Palette({ onClose, openVoice, openUpload }: { onClose: () => void; open
       { group: "Actions", label: "Load 9 sample invoices", run: () => addSamples().then(() => navigate("/audit")) },
       { group: "Actions", label: "Run audit", run: () => runAudit() },
       { group: "Actions", label: "Upload invoices", run: openUpload },
-      { group: "Actions", label: "Talk to Parakh (voice)", run: openVoice },
+      { group: "Actions", label: "Talk to Vouch (voice)", run: openVoice },
       { group: "Actions", label: "Show invoices on hold", run: () => navigate("/inbox?status=hold") },
       ...[...invoices].reverse().map((r) => ({ group: "Invoices", label: `${r.invoice.supplier.name ?? r.label} · ${r.invoice.invoiceNumber ?? ""}`, sub: r.status.toUpperCase(), run: () => navigate(`/inbox/${encodeURIComponent(r.id)}`) })),
       ...memory.map((m) => ({ group: "Suppliers", label: m.name, sub: m.taxId, run: () => navigate(`/suppliers/${m.taxId}`) })),

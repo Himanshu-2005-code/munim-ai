@@ -1,10 +1,10 @@
-# Parakh · मुनीम
+# Vouch · मुनीम
 
 **A team of AI agents that audits Indian GST invoices before you pay them.**
 
 Live app: **https://munim-gst-audit.vercel.app** · Built for the **Zyrelyx Global AI Hackathon** (December 2026) by Himanshu, IIIT Delhi.
 
-A *munim* is the accountant who keeps a business's *bahi-khata* (ledger). Parakh does that job for supplier invoices: drop in PDFs or phone photos, and five agents read them, prove every rupee against GST rules, investigate anything odd, and tell you which invoices to **pay, query or hold**, with the evidence for each.
+A *munim* is the accountant who keeps a business's *bahi-khata* (ledger). Vouch does that job for supplier invoices: drop in PDFs or phone photos, and five agents read them, prove every rupee against GST rules, investigate anything odd, and tell you which invoices to **pay, query or hold**, with the evidence for each.
 
 ---
 
@@ -19,16 +19,16 @@ Indian small businesses claim input tax credit (ITC) on every purchase. One wron
 
 Checking this by hand is slow, and generic AI chatbots can't be trusted with the arithmetic.
 
-## What Parakh does
+## What Vouch does
 
 1. **You drop invoices** (PDF, photo or text), or load the 9 built-in samples with planted problems.
 2. **The agent room** shows every agent working live: each step, retry, fallback and tool call, with inputs and outputs you can expand.
 3. **You get a stamped verdict** (HOLD / REVIEW / CLEAR), the input tax credit at risk in rupees, next steps, and a ledger of every invoice with its findings. Each finding says whether it was **verified by a rule** or is an **AI judgement**, shows *should be* vs *invoice shows*, and cites the rule (e.g. Rule 46, CGST Rules).
-4. **Parakh remembers** each supplier's usual bank account and billing (in your browser), so the next audit can catch a changed account or an unusually large bill.
+4. **Vouch remembers** each supplier's usual bank account and billing (in your browser), so the next audit can catch a changed account or an unusually large bill.
 5. **Talk to it.** Press the mic (Chrome/Edge, English or Hindi) or type: *"Invoice from Kaveri Packaging, 300 boxes at 64 rupees, 18 percent"*, *"load the samples and audit them"*, *"approval limit 50 thousand"*, *"sirf hold wale dikhao"*, *"hold Vista invoice"*. The **Clerk** agent turns it into proposed actions and reads its reply aloud. **Nothing happens until you confirm**, and a spoken invoice appears as editable fields first.
-6. **Decide, with confirmations.** Each invoice has *Approve to pay*, *Ask supplier to fix* and *Hold*. Paying an invoice Parakh flagged needs a written reason (and, for a HOLD, an explicit "I understand the credit may be lost"). Every decision goes into a **decision log** you can export as CSV.
+6. **Decide, with confirmations.** Each invoice has *Approve to pay*, *Ask supplier to fix* and *Hold*. Paying an invoice Vouch flagged needs a written reason (and, for a HOLD, an explicit "I understand the credit may be lost"). Every decision goes into a **decision log** you can export as CSV.
 7. **Supplier messages.** *Ask supplier to fix* has the **Drafter** agent write a polite correction request quoting each problem with expected and found values; you edit it and send it from your own email or WhatsApp.
-8. **Verify a changed bank account.** Parakh keeps flagging it until you tick that you called the supplier on a number you already had; only then does it learn the new account.
+8. **Verify a changed bank account.** Vouch keeps flagging it until you tick that you called the supplier on a number you already had; only then does it learn the new account.
 9. **Export** the memo as Markdown or print it.
 
 ## The agents
@@ -98,7 +98,7 @@ npm run samples              # regenerate the sample PDFs
 ```
 
 To run the real agents, deploy to Vercel and set **one** of:
-- `GOOGLE_GENERATIVE_AI_API_KEY` — a free Google AI Studio key (Parakh then uses `gemini-2.5-flash`, backup `gemini-2.5-flash-lite`), or
+- `GOOGLE_GENERATIVE_AI_API_KEY` — a free Google AI Studio key (Vouch then uses `gemini-2.5-flash`, backup `gemini-2.5-flash-lite`), or
 - nothing — on Vercel, the AI Gateway authenticates with OIDC (`google/gemini-3-flash`, backup `google/gemini-2.5-flash`).
 
 ## Tech
@@ -122,7 +122,7 @@ e2e/                browser tests
 
 ## Limits
 
-Parakh checks invoices; it doesn't file returns or give tax advice. It can't see a supplier's turnover, so e-invoice (IRN) and HSN-digit rules are flagged as checks to make rather than errors. Item-level rate classification (is *this* product 5% or 18%?) is not verified; only invalid or pre-GST 2.0 rates are.
+Vouch checks invoices; it doesn't file returns or give tax advice. It can't see a supplier's turnover, so e-invoice (IRN) and HSN-digit rules are flagged as checks to make rather than errors. Item-level rate classification (is *this* product 5% or 18%?) is not verified; only invalid or pre-GST 2.0 rates are.
 
 ## Credits
 
