@@ -41,7 +41,7 @@ const PRICE: Record<string, [number, number]> = {
 const TIMEOUT_MS = 50_000;
 
 type Emit = (e: TraceEvent) => void;
-type Usage = { inputTokens: number; outputTokens: number; calls: number; costUsd: number };
+type Usage = { inputTokens: number; outputTokens: number; calls: number; costUsd: number; down?: string };
 
 export interface RunOptions {
   invoices: AuditInput[];
@@ -76,6 +76,8 @@ async function callWithFallback<T>(
     { model: p, name: typeof p === "string" ? p : p.modelId },
     { model: f, name: typeof f === "string" ? f : f.modelId },
   ];
+  // Once the models are known to be unusable (no key, no credit), don't keep calling them in this run.
+  if (usage.down) throw new Error(usage.down);
   let lastErr: unknown;
   for (let i = 0; i < chain.length; i++) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -92,6 +94,11 @@ async function callWithFallback<T>(
       } catch (err) {
         lastErr = err;
         const msg = err instanceof Error ? err.message.slice(0, 160) : String(err);
+        if (/credit card|api key|unauthori[sz]ed|\b401\b|\b403\b|permission denied|not configured|authentication/i.test(msg)) {
+          usage.down = "AI models aren't set up on this server";
+          opts.emit({ type: "agent", agent: "Orchestrator", invoice, status: "fallback", message: "AI models aren't set up on this server (no usable API key). Vouch carries on with its rule engine; built-in samples use stored data.", at: now() });
+          throw new Error(usage.down);
+        }
         if (attempt === 0) {
           const throttled = /429|rate|quota|exhausted/i.test(msg);
           opts.emit({ type: "agent", agent, invoice, status: "retry", message: throttled ? `Rate limited by ${chain[i].name}. Waiting, then retrying once.` : `Call failed (${msg}). Retrying once.`, at: now(), model: chain[i].name });
@@ -368,7 +375,7 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
   opts.emit({ type: "agent", agent: "Checker", status: "start", message: `Running tax rules for ${regions.length ? regions.join(", ") : "each invoice"}: tax-number check digits, maths, rates, local rules, duplicates, supplier history`, at: tc });
   let per = runChecks();
   const count = [...per.values()].reduce((a, f) => a + f.length, 0);
-  opts.emit({ type: "tool", agent: "Checker", tool: "gstRules", input: { invoices: extracted.length }, output: Object.fromEntries([...per].map(([k, v]) => [k, v.map((f) => f.code)])), at: now(), ms: now() - tc });
+  opts.emit({ type: "tool", agent: "Checker", tool: "taxRules", input: { invoices: extracted.length }, output: Object.fromEntries([...per].map(([k, v]) => [k, v.map((f) => f.code)])), at: now(), ms: now() - tc });
   opts.emit({ type: "agent", agent: "Checker", status: "done", message: `${count} finding${count === 1 ? "" : "s"} across ${extracted.length} invoice${extracted.length === 1 ? "" : "s"}`, at: now(), ms: now() - tc });
   if (opts.purchaseOrders?.length) {
     const tm = now();
@@ -380,7 +387,7 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
   }
 
   // 3. Investigator on invoices with error-level findings (max 4 to bound cost and time).
-  const flagged = opts.profile.investigate === false ? [] : extracted.filter((e) => per.get(e.label)!.some((f) => f.severity === "error" && f.code !== "duplicate" && f.code !== "no-irn")).slice(0, 4);
+  const flagged = opts.profile.investigate === false || usage.down ? [] : extracted.filter((e) => per.get(e.label)!.some((f) => f.severity === "error" && f.code !== "duplicate" && f.code !== "no-irn")).slice(0, 4);
   const extras: Finding[] = [];
   let corrected = false;
   await Promise.all(
@@ -443,7 +450,7 @@ export async function runAudit(opts: RunOptions): Promise<Report> {
     };
   }
   for (const p of perInvoice) p.reason = text.reasons.find((r) => r.invoice === p.invoice)?.reason ?? p.reason ?? "";
-  const report: Report = { verdict, headline: text.headline, summary: text.summary, perInvoice, actions: text.actions, taxAtRisk, currency: home, usage: { ...usage, costUsd: Math.round(usage.costUsd * 10000) / 10000 } };
+  const report: Report = { verdict, headline: text.headline, summary: text.summary, perInvoice, actions: text.actions, taxAtRisk, currency: home, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, calls: usage.calls, costUsd: Math.round(usage.costUsd * 10000) / 10000 } };
   opts.emit({ type: "agent", agent: "Orchestrator", status: "done", message: `Audit finished: ${verdict.toUpperCase()}`, at: now(), ms: now() - t0 });
   opts.emit({ type: "report", report, at: now() });
   return report;
