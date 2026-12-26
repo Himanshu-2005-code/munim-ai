@@ -4,6 +4,7 @@ import { runAudit } from "../lib/agents.js";
 import { fakeModel } from "../lib/mock-model.js";
 import { SAMPLE_TRUTH, SAMPLES } from "../lib/samples.js";
 import { draftFallback, parseCommandFallback } from "../lib/assist-shared.js";
+import { planQuestion } from "../lib/ask.js";
 import { FALLBACK_FX } from "../lib/fx.js";
 import { validateEuVat } from "../lib/tax/eu.js";
 
@@ -26,7 +27,7 @@ http
     const body = JSON.parse(raw);
     if (req.url?.startsWith("/api/assist")) {
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify(body.task === "clerk" ? parseCommandFallback(body.text, body.lang) : draftFallback(body.invoice, body.findings, body.from)));
+      return res.end(JSON.stringify(body.task === "clerk" ? parseCommandFallback(body.text, body.lang) : body.task === "ask" ? { query: planQuestion(body.text, body.suppliers, body.today), by: "mock-analyst" } : draftFallback(body.invoice, body.findings, body.from)));
     }
     const invoices = body.invoices.map((d: { id: string; name: string }) => (SAMPLES.some((s) => s.id === d.id) ? { id: d.id, name: d.name, text: `SAMPLE:${d.id}` } : d));
     res.writeHead(200, { "content-type": "application/x-ndjson" });

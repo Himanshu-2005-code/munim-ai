@@ -74,7 +74,7 @@ test("command palette jumps to pages and invoices", async ({ page }) => {
 
 test("no serious accessibility problems", async ({ page }) => {
   await runDemo(page);
-  for (const path of ["/#/audit", "/", "/#/inbox", "/#/approvals", "/#/payments", "/#/orders", "/#/tax", "/#/reports", "/#/settings"]) {
+  for (const path of ["/#/audit", "/", "/#/inbox", "/#/approvals", "/#/payments", "/#/orders", "/#/tax", "/#/reports", "/#/settings", "/#/ask", "/#/suppliers"]) {
     await page.goto(path);
     await page.waitForTimeout(500);
     const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).exclude(".doc-view").analyze();

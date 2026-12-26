@@ -20,6 +20,7 @@
     "@phosphor-icons/react": "^2.1.10",
     "@react-three/fiber": "^9.8.2",
     "ai": "^7.1.20",
+    "jspdf": "^4.2.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.188.0",

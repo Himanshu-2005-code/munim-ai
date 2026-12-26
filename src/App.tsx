@@ -7,6 +7,7 @@ import { Settings } from "./pages/Settings";
 import { Payments } from "./pages/Payments";
 import { Orders } from "./pages/Orders";
 import { Tax } from "./pages/Tax";
+import { Ask } from "./pages/Ask";
 import { Splash } from "./three/Splash";
 import { useStore } from "./store";
 
@@ -17,7 +18,7 @@ function useHash() {
   );
 }
 
-const TITLES: Record<string, string> = { "": "Overview", inbox: "Inbox", audit: "Audit room", approvals: "Approvals", payments: "Payments", orders: "Purchase orders", tax: "Tax & filing", suppliers: "Suppliers", reports: "Reports", settings: "Settings" };
+const TITLES: Record<string, string> = { "": "Overview", inbox: "Inbox", audit: "Audit room", approvals: "Approvals", payments: "Payments", orders: "Purchase orders", tax: "Tax & filing", ask: "Ask your invoices", suppliers: "Suppliers", reports: "Reports", settings: "Settings" };
 
 export default function App() {
   const hash = useHash();
@@ -62,6 +63,9 @@ export default function App() {
       break;
     case "tax":
       page = <Tax />;
+      break;
+    case "ask":
+      page = <Ask />;
       break;
     default:
       page = (

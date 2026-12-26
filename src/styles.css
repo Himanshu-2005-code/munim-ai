@@ -4000,3 +4000,34 @@ fieldset.entity small {
     mask-image: none;
   }
 }
+
+/* ---------- Supplier risk ---------- */
+.risk-badge { display: inline-flex; gap: 5px; align-items: baseline; padding: 2px 9px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.risk-badge small { font-weight: 500; font-size: 0.78em; }
+.risk-low { --rc: var(--pass); --rw: var(--pass-wash); }
+.risk-medium { --rc: var(--review); --rw: var(--review-wash); }
+.risk-high { --rc: var(--hold); --rw: var(--hold-wash); }
+.risk-badge { color: var(--rc); background: var(--rw); }
+.risk-panel { border-left: 4px solid var(--rc); }
+.risk-head { display: flex; gap: 16px; align-items: center; }
+.risk-head h2 { margin: 0; text-transform: capitalize; }
+.risk-head p { margin: 2px 0 0; }
+.risk-dial { --p: 0; width: 64px; height: 64px; border-radius: 50%; flex: none; display: grid; place-items: center; background: conic-gradient(var(--rc) calc(var(--p) * 1%), var(--sunk) 0); }
+.risk-dial span { width: 48px; height: 48px; border-radius: 50%; background: var(--card); display: grid; place-items: center; font-weight: 800; font-size: 1.15rem; color: var(--rc); }
+.risk-factors { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; }
+.risk-factors li { display: grid; gap: 2px; padding: 8px 10px; background: var(--sunk); border-radius: 8px; }
+.risk-factors span { color: var(--ink-2); }
+
+/* ---------- Ask your invoices ---------- */
+.ask-box { display: flex; gap: 8px; margin: 8px 0 12px; }
+.ask-box input { flex: 1; min-width: 0; font: inherit; font-size: 1.05rem; padding: 12px 14px; border: 1.5px solid var(--rule); border-radius: 10px; background: var(--card); color: var(--ink); }
+.ask-box input:focus-visible { outline: 3px solid var(--bahi); outline-offset: 1px; }
+.ask-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.ask-log { display: grid; gap: 14px; }
+.ask-turn { display: grid; gap: 6px; }
+.ask-q { justify-self: end; margin: 0; padding: 8px 14px; border-radius: 14px 14px 4px 14px; background: var(--accent-wash); max-width: 80%; }
+.ask-a { padding: 14px 16px; border-radius: 4px 14px 14px 14px; background: var(--card); border: 1px solid var(--rule); }
+.ask-answer { margin: 0; font-family: var(--display); font-size: 1.3rem; }
+.ask-how { display: flex; gap: 6px; align-items: baseline; margin: 6px 0 0; color: var(--ink-2); font-size: 0.86rem; }
+.eml-note { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.eml-warn { color: var(--hold); display: inline-flex; gap: 3px; align-items: center; }

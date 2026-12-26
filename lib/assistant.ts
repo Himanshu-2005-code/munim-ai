@@ -15,6 +15,7 @@ import { MODELS } from "./agents.js";
 import type { Finding, Invoice } from "./schema.js";
 import { ClerkReplySchema, draftFallback, parseCommandFallback, type ClerkReply, type Draft } from "./assist-shared.js";
 export * from "./assist-shared.js";
+import { QuerySchema, planQuestion, type Query } from "./ask.js";
 
 type Model = Parameters<typeof generateText>[0]["model"];
 
@@ -63,4 +64,24 @@ export async function drafter(inv: Invoice, findings: Finding[], from: string, m
     return r.output as z.infer<typeof DraftSchema>;
   }, models);
   return res ? { ...res.value, by: res.model } : draftFallback(inv, issues, from);
+}
+
+const ANALYST_SYSTEM = `You are the Analyst agent of Vouch, an accounts-payable app. Turn the user's question about their invoices into a query plan.
+You never answer with numbers yourself: code runs your plan on the user's data and computes every figure.
+Pick the measure that answers the question. Use filters only when the question asks for them. Use a supplier name only if it is in the supplier list. Dates are relative to "today".`;
+
+/** Analyst: question → query plan. Code then runs the plan, so the model can't invent an amount. */
+export async function analyst(text: string, suppliers: string[], today: string, models?: { primary: Model; fallback: Model }): Promise<{ query: Query; by: string }> {
+  const res = await withFallback(async (model) => {
+    const r = await generateText({
+      model,
+      system: ANALYST_SYSTEM,
+      prompt: JSON.stringify({ today, suppliers: suppliers.slice(0, 80), question: text.slice(0, 500) }),
+      output: Output.object({ schema: QuerySchema }),
+      abortSignal: AbortSignal.timeout(20_000),
+      maxRetries: 0,
+    });
+    return r.output as Query;
+  }, models);
+  return res ? { query: res.value, by: res.model } : { query: planQuestion(text, suppliers, today), by: "rules" };
 }

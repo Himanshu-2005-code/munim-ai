@@ -10,6 +10,7 @@ import { contextOf, entitiesOf, toHome } from "../lib/tax";
 import { dueDateOf, type Gstr2bRow } from "../lib/finance";
 import { spokenToText, type Action } from "../lib/assist-shared";
 import { sameName } from "../lib/hindi";
+import { parseEml, type EmlWarning } from "../lib/eml";
 import { fileToDoc, learn, loadSamples, money, setNumberStyle, streamAudit, type Doc } from "./lib/client";
 import type { Decision, DecisionKind } from "./components/Decide";
 
@@ -105,6 +106,13 @@ interface Live {
   toasts: Toast[];
   request: { id: string; kind: DecisionKind } | null;
   blobUrls: Record<string, string>; // uploaded PDFs, this session only
+  /** What the e-mail around an imported invoice said, by document id */
+  emailNotes: Record<string, EmailNote>;
+}
+export interface EmailNote {
+  from: string;
+  subject: string;
+  warnings: EmlWarning[];
 }
 export type State = Saved & Live;
 
@@ -139,7 +147,7 @@ function loadSaved(): Saved {
   return base;
 }
 
-let state: State = { ...loadSaved(), docs: [], events: [], phase: "idle", error: "", toasts: [], request: null, blobUrls: {} };
+let state: State = { ...loadSaved(), docs: [], events: [], phase: "idle", error: "", toasts: [], request: null, blobUrls: {}, emailNotes: {} };
 const subs = new Set<() => void>();
 function persist() {
   const s = state;
@@ -232,10 +240,43 @@ export async function refreshFx(force = false) {
 
 /* ---------- documents ---------- */
 const MAX_DOCS = 20;
+const isEml = (f: File) => /\.eml$/i.test(f.name) || f.type === "message/rfc822";
+
+/** A saved e-mail becomes its invoice attachments (or its text), with a note about the e-mail itself. */
+async function emlToDocs(f: File): Promise<{ docs: Doc[]; files: File[]; note: EmailNote }> {
+  const known = [...new Set(Object.values(state.emailNotes).map((n) => n.from.split("@")[1]).filter(Boolean))] as string[];
+  const e = parseEml(await f.text(), known);
+  const note: EmailNote = { from: e.fromAddress, subject: e.subject, warnings: e.warnings };
+  const files = e.attachments
+    .filter((a) => a.type === "application/pdf" || a.type.startsWith("image/"))
+    .map((a) => new File([a.bytes.slice().buffer as ArrayBuffer], a.name, { type: a.type }));
+  const docs: Doc[] = [];
+  for (const file of files) docs.push(await fileToDoc(file));
+  if (!docs.length && e.body.trim()) docs.push(await fileToDoc(new File([`${e.subject}\n\n${e.body}`], `${e.subject || f.name}.txt`, { type: "text/plain" })));
+  if (!docs.length) throw new Error(`${f.name}: no invoice PDF, photo or text found in this e-mail.`);
+  return { docs, files, note };
+}
+
 export async function addFiles(list: FileList | File[]) {
   const out: Doc[] = [];
   const urls: Record<string, string> = {};
+  const notes: Record<string, EmailNote> = {};
   for (const f of Array.from(list).slice(0, MAX_DOCS)) {
+    if (isEml(f)) {
+      try {
+        const { docs, files, note } = await emlToDocs(f);
+        docs.forEach((d, i) => {
+          out.push(d);
+          notes[d.id] = note;
+          if (files[i]) urls[d.id] = URL.createObjectURL(files[i]);
+        });
+        log(`Imported ${docs.length} invoice${docs.length === 1 ? "" : "s"} from an e-mail by ${note.from || "unknown sender"}`);
+        if (note.warnings.length) toast(`E-mail from ${note.from}: ${note.warnings[0].title}`, "warn");
+      } catch (err) {
+        toast(err instanceof Error ? err.message : String(err), "warn");
+      }
+      continue;
+    }
     try {
       const d = await fileToDoc(f);
       out.push(d);
@@ -244,7 +285,7 @@ export async function addFiles(list: FileList | File[]) {
       toast(err instanceof Error ? err.message : String(err), "warn");
     }
   }
-  set({ docs: [...state.docs.filter((x) => !x.sample), ...out].slice(0, MAX_DOCS), blobUrls: { ...state.blobUrls, ...urls } }, false);
+  set({ docs: [...state.docs.filter((x) => !x.sample), ...out].slice(0, MAX_DOCS), blobUrls: { ...state.blobUrls, ...urls }, emailNotes: { ...state.emailNotes, ...notes } }, false);
   if (out.length) toast(`Added ${out.length} document${out.length === 1 ? "" : "s"}`);
 }
 export async function addSamples() {
@@ -299,15 +340,21 @@ export async function runAudit(list: Doc[] = state.docs) {
       .map((p) => {
         const doc = list.find((d) => d.name === p.invoice);
         const sample = SAMPLES.find((s) => s.file === p.invoice);
+        // The e-mail around an invoice can carry the fraud the PDF hides: proven by code, so it is a rule finding.
+        const note = doc ? state.emailNotes[doc.id] : undefined;
+        const mail: Finding[] = (note?.warnings ?? []).map((w) => ({ invoice: p.invoice, code: `email-${w.code}`, severity: w.code === "bank-change" || w.code === "lookalike-domain" ? "error" : "warning", title: w.title, detail: w.detail, source: "rule", ref: "E-mail check" }));
+        const worse = mail.some((f) => f.severity === "error") ? "hold" : mail.length ? "review" : "pass";
+        const rank = { pass: 0, review: 1, hold: 2 } as const;
+        const status = rank[worse] > rank[p.status] ? worse : p.status;
         return {
           id: `${auditId}:${p.invoice}`,
           auditId,
           label: p.invoice,
           at,
           invoice: extracted[p.invoice].inv,
-          findings: findings.filter((f) => f.invoice === p.invoice),
-          status: p.status,
-          reason: p.reason,
+          findings: [...findings.filter((f) => f.invoice === p.invoice), ...mail],
+          status,
+          reason: status !== p.status ? `${mail[0].title}. ${p.reason}` : p.reason,
           confidence: extracted[p.invoice].conf,
           pdfUrl: sample ? `/samples/${sample.file}` : doc ? state.blobUrls[doc.id] : undefined,
           source: sample ? "sample" : doc?.id.startsWith("v") ? "voice" : "upload",

@@ -6,7 +6,7 @@ import {
   SquaresFour,
   Tray,
   Robot,
-  SealCheck,
+  SealCheck, ChatCircleText,
   Storefront,
   ChartBar,
   Wallet,
@@ -36,6 +36,7 @@ export const NAV = [
   { to: "/inbox", label: "Inbox", Icon: Tray, group: "Work" },
   { to: "/audit", label: "Audit room", Icon: Robot, group: "Work" },
   { to: "/approvals", label: "Approvals", Icon: SealCheck, group: "Work" },
+  { to: "/ask", label: "Ask", Icon: ChatCircleText, group: "Work" },
   { to: "/payments", label: "Payments", Icon: Wallet, group: "Money" },
   { to: "/orders", label: "Purchase orders", Icon: ClipboardText, group: "Money" },
   { to: "/tax", label: "Tax & filing", Icon: Receipt, group: "Money" },
@@ -160,7 +161,7 @@ export function Shell({ path, children }: { path: string; children: React.ReactN
               type="file"
               hidden
               multiple
-              accept="application/pdf,image/*,text/plain"
+              accept="application/pdf,image/*,text/plain,.eml,message/rfc822"
               onChange={(e) => {
                 if (e.target.files) addFiles(e.target.files).then(() => navigate("/audit"));
                 e.target.value = "";

@@ -1,6 +1,8 @@
+import { riskFor } from "../lib/insights";
+import { auditTrailPdf } from "../lib/trail";
 import { useState } from "react";
-import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, ShieldCheck, Warning, Storefront, SealCheck } from "@phosphor-icons/react";
-import { latestRecords, recordInfo, useSender, addFiles, addSamples, decide, navigate, removeDoc, runAudit, setRequest, stopAudit, useStore, bankKey } from "../store";
+import { UploadSimple, Lightning, Play, Stop, Trash, FilePdf, Microphone, ArrowRight, DownloadSimple, Printer, CheckCircle, ShieldCheck, Warning, Storefront, SealCheck, EnvelopeSimple } from "@phosphor-icons/react";
+import { latestRecords, recordInfo, useSender, addFiles, addSamples, decide, navigate, removeDoc, runAudit, setRequest, stopAudit, useStore, bankKey, getState } from "../store";
 import { SAMPLES } from "../../lib/samples";
 import { validateTaxId as validateGstin } from "../../lib/tax";
 import { money, reportMarkdown, saveFile, flag } from "../lib/client";
@@ -18,6 +20,7 @@ import type { AgentName } from "../../lib/schema";
 /* ---------------- Audit room ---------------- */
 export function AuditRoom() {
   const docs = useStore((s) => s.docs);
+  const notes = useStore((s) => s.emailNotes);
   const events = useStore((s) => s.events);
   const phase = useStore((s) => s.phase);
   const error = useStore((s) => s.error);
@@ -62,10 +65,10 @@ export function AuditRoom() {
           >
             <UploadSimple size={26} weight="duotone" aria-hidden="true" />
             <span>
-              <b>Drop PDFs or phone photos of invoices</b>
-              <small>Or click to choose · up to 10 · 3.8 MB in total</small>
+              <b>Drop PDFs, phone photos or saved e-mails (.eml)</b>
+              <small>Or click to choose · up to 10 · 3.8 MB in total · e-mails are checked for fraud signs too</small>
             </span>
-            <input type="file" multiple accept="application/pdf,image/*,text/plain" onChange={(e) => e.target.files && addFiles(e.target.files)} />
+            <input type="file" multiple accept="application/pdf,image/*,text/plain,.eml,message/rfc822" onChange={(e) => e.target.files && addFiles(e.target.files)} />
           </label>
           <button className="sample-btn" onClick={addSamples} disabled={phase === "running"}>
             <Lightning size={18} weight="fill" aria-hidden="true" /> Load 15 sample invoices from 6 countries (with planted problems)
@@ -87,6 +90,16 @@ export function AuditRoom() {
                         <span className="dname">{d.name}</span>
                       )}
                       {s && <small>Planted: {s.plant}</small>}
+                      {notes[d.id] && (
+                        <small className="eml-note">
+                          <EnvelopeSimple size={13} aria-hidden="true" /> From {notes[d.id].from || "unknown sender"}
+                          {notes[d.id].warnings.map((w) => (
+                            <span key={w.code} className="eml-warn" title={w.detail}>
+                              <Warning size={13} weight="fill" aria-hidden="true" /> {w.title}
+                            </span>
+                          ))}
+                        </small>
+                      )}
                     </span>
                     <button className="icon" aria-label={`Remove ${d.name}`} onClick={() => removeDoc(d.id)} disabled={phase === "running"}>
                       <Trash size={16} aria-hidden="true" />
@@ -230,15 +243,27 @@ export function Approvals() {
 }
 
 /* ---------------- Suppliers ---------------- */
+function RiskBadge({ taxId }: { taxId: string }) {
+  const st = useStore((s) => s);
+  const r = riskFor(taxId, st);
+  return (
+    <span className={`risk-badge risk-${r.level}`} title={r.factors.map((f) => `${f.title} (+${f.points})`).join("\n") || "Nothing worrying"}>
+      {r.score} <small>{r.level}</small>
+    </span>
+  );
+}
+
 export function Suppliers() {
   const memory = useStore((s) => s.memory);
   const invoices = useStore((s) => s.invoices);
+  const state = useStore((s) => s);
+  const sorted = [...memory].sort((a, b) => riskFor(b.taxId, state).score - riskFor(a.taxId, state).score);
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1>Suppliers</h1>
-          <p className="sub">What Vouch remembers about each supplier. Used to catch changed bank accounts and unusual bills.</p>
+          <p className="sub">What Vouch remembers about each supplier, riskiest first. The risk score is computed by code from their tax number, bank accounts, bills and audit results.</p>
         </div>
       </div>
       {!memory.length ? (
@@ -258,10 +283,11 @@ export function Suppliers() {
                 <th className="num">Billed</th>
                 <th>Bank account</th>
                 <th>Open issues</th>
+                <th className="num">Risk</th>
               </tr>
             </thead>
             <tbody>
-              {memory.map((m) => {
+              {sorted.map((m) => {
                 const v = validateGstin(m.taxId);
                 const recs = invoices.filter((r) => r.invoice.supplier.taxId?.toUpperCase() === m.taxId);
                 const issues = recs.filter((r) => r.status === "hold").length;
@@ -283,6 +309,9 @@ export function Suppliers() {
                     <td className="num">{money(m.totalBilled, m.currency ?? "USD")}</td>
                     <td className="mono">…{(m.bankAccount ?? "").slice(-4) || "—"}</td>
                     <td>{issues ? <span className="issues i-hold">{issues} on hold</span> : <span className="muted">None</span>}</td>
+                    <td className="num">
+                      <RiskBadge taxId={m.taxId} />
+                    </td>
                   </tr>
                 );
               })}
@@ -335,6 +364,7 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
           <span className="kl">{v.label} check</span>
         </div>
       </div>
+      <RiskPanel taxId={taxId} />
       {accounts.length > 1 && (
         <section className="panel warn-panel">
           <h2>
@@ -366,6 +396,38 @@ export function SupplierDetail({ taxId }: { taxId: string }) {
         </ul>
       </section>
     </div>
+  );
+}
+
+function RiskPanel({ taxId }: { taxId: string }) {
+  const st = useStore((s) => s);
+  const r = riskFor(taxId, st);
+  return (
+    <section className={`panel risk-panel risk-${r.level}`} aria-label="Supplier risk">
+      <div className="risk-head">
+        <div className="risk-dial" role="img" aria-label={`Risk ${r.score} out of 100, ${r.level}`} style={{ ["--p" as string]: `${r.score}` }}>
+          <span>{r.score}</span>
+        </div>
+        <div>
+          <h2>Supplier risk: {r.level}</h2>
+          <p className="muted">Computed by code, not AI. Each point below can be checked.</p>
+        </div>
+      </div>
+      {r.factors.length ? (
+        <ul className="risk-factors">
+          {r.factors.map((f) => (
+            <li key={f.id}>
+              <b>
+                +{f.points} · {f.title}
+              </b>
+              <span>{f.detail}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>Nothing worrying: valid tax number, the same bank account, no held or duplicate bills.</p>
+      )}
+    </section>
   );
 }
 
@@ -410,6 +472,21 @@ export function Reports() {
               <button className="export-card" disabled={!india.length} onClick={() => saveFile("vouch-tally-purchases.xml", tallyXml(india.filter((r) => scope.includes(r)).map((r) => ({ inv: r.invoice })), entitiesOf(state.profile).find((e) => e.country === "IN")?.name ?? "Company"), "application/xml")}>
                 <b>Tally Prime</b>
                 <small>{india.length ? "Purchase vouchers (XML)" : "For Indian companies"}</small>
+              </button>
+              <button
+                className="export-card"
+                disabled={!list.length}
+                onClick={async () => {
+                  const blob = await auditTrailPdf(getState());
+                  const a = document.createElement("a");
+                  a.href = URL.createObjectURL(blob);
+                  a.download = `vouch-audit-trail-${new Date().toISOString().slice(0, 10)}.pdf`;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+                }}
+              >
+                <b>Audit trail (PDF)</b>
+                <small>Every invoice, check and decision, with fingerprinted decisions</small>
               </button>
               <button className="export-card" onClick={() => saveFile("vouch-decisions.csv", decisionsCsv(decisions), "text/csv")} disabled={!decisions.length}>
                 <b>Decision log</b>
