@@ -27,6 +27,10 @@ Big companies have accounts-payable teams and expensive software to catch this. 
 | **Payments** | Due dates from the invoice or its terms, early-payment discounts you'd otherwise miss ("2/30 net 60" is worth about 25% a year), a cash forecast, and payment runs exported as a CSV for any bank plus a SEPA (ISO 20022) XML for euro transfers. Held invoices and unverified bank changes are blocked. |
 | **Tax filing** | Tax you can safely reclaim vs tax at risk, per company. India: match your books against GSTR-2B from the GST portal. EU: live VAT-number check against the European Commission's VIES register. |
 | **Exports** | QuickBooks and Xero bills (CSV), Tally Prime purchase vouchers (XML), audit memo, decision log. |
+| **E-mail inbox import** | Drop a saved e-mail (.eml) and Vouch takes out the invoice PDFs or photos, then checks the e-mail itself: replies going to another domain, a free mailbox, a look-alike of a supplier's domain, pressure to pay now, and "our bank details have changed". These become rule findings, so a bank-change e-mail puts its invoice on HOLD. |
+| **Supplier risk score** | 0 to 100 per supplier, computed by code from what Vouch knows: tax number check and register result, unverified bank changes, held and queried bills, duplicate invoice numbers, a bill far above their usual, no PO, a brand-new supplier. Every point is listed with its reason; the Suppliers page sorts riskiest first. |
+| **Ask your invoices** | Ask in plain words ("How much tax is at risk?", "What do I pay this week?", "How much did Kaveri bill us?"). The **Analyst** agent turns the question into a query plan; code runs it on your data and shows the matching invoices. The model never writes a number, and only supplier names and the question are sent to it. |
+| **Audit trail PDF** | One file for an auditor or tax inspector: every audit run, every invoice with its checks (labelled rule or AI judgement), and every decision with its reason, the decisions chained with SHA-256 so a later change shows. |
 | **Decide safely** | Paying a flagged invoice needs a written reason; paying a HOLD also needs an explicit "I understand the tax may be lost". Every decision is logged. |
 
 ## Architecture
@@ -47,10 +51,10 @@ flowchart LR
   API -- trace events, findings, verdict --> U
   U -- /api/fx --> ECB[(ECB rates)]
   U -- /api/vat --> VIES[(EU VIES)]
-  U -- /api/assist --> CL[Clerk & Drafter agents<br/>voice commands, supplier emails]
+  U -- /api/assist --> CL[Clerk, Drafter & Analyst agents<br/>voice commands, supplier emails, questions]
 ```
 
-**Seven agents.** Five run the audit (above). The **Clerk** turns speech or typing into proposed actions, which you confirm. The **Drafter** writes the correction request to the supplier.
+**Eight agents.** Five run the audit (above). The **Clerk** turns speech or typing into proposed actions, which you confirm. The **Drafter** writes the correction request to the supplier. The **Analyst** turns a question into a query plan that code runs. All three have rule-based fallbacks.
 
 **Code proves, AI reads and explains.** The verdict (HOLD / REVIEW / CLEAR) is computed by code from the findings, never chosen by a model. Every amount in a finding is computed, so a model can never invent one. AI findings are always labelled "AI judgement"; rule findings say "Verified by rule" and cite the law.
 
@@ -87,8 +91,8 @@ Rules alone catch every planted problem (unit test `lib/tax/tax.test.ts`); the f
 
 ## Tests
 
-- **61 unit tests** (Vitest): every region's tax-number validator, rates and rules; entity routing; currency conversion; three-way match; due dates, discounts, cash forecast; GSTR-2B matching; QuickBooks, Xero, Tally, CSV and SEPA exports; the orchestrator with a mock model (fallback, self-correction, all models down); Clerk and Drafter, including Hindi speech.
-- **40 browser tests** (Playwright, 20 scenarios on desktop and phone): every page, payments, POs, tax, exports, voice commands in English and Hindi, confirmations, bank-change verification, settings, and **axe accessibility checks on every page in light and dark mode**.
+- **74 unit tests** (Vitest): e-mail parsing and fraud signs, supplier risk, the Ask planner and query engine, every region's tax-number validator, rates and rules; entity routing; currency conversion; three-way match; due dates, discounts, cash forecast; GSTR-2B matching; QuickBooks, Xero, Tally, CSV and SEPA exports; the orchestrator with a mock model (fallback, self-correction, all models down); Clerk and Drafter, including Hindi speech.
+- **48 browser tests** (Playwright, 24 scenarios on desktop and phone): every page, e-mail import putting a bank-change invoice on hold, Ask, supplier risk, the audit trail PDF, payments, POs, tax, exports, voice commands in English and Hindi, confirmations, bank-change verification, settings, and **axe accessibility checks on every page in light and dark mode**.
 - GitHub Actions runs lint, type-check, unit tests and build on every push.
 
 ## Run it
@@ -135,5 +139,5 @@ Built solo by Himanshu during the hackathon window (first commit 25 Dec 2026). A
 Everything below is used as-is under its own licence; none of it was written for this project:
 
 - **AI models and services:** Google Gemini 2.5 Flash and Flash-Lite (via the Vercel AI SDK `ai` and `@ai-sdk/google`), optionally routed through Vercel AI Gateway; European Central Bank reference rates via the Frankfurter API; the European Commission VIES VAT service.
-- **Libraries:** React and React DOM, Vite, TypeScript, Zod, three.js and React Three Fiber, Phosphor Icons, Fontsource (Archivo, Fraunces fonts), pdfkit (sample PDFs), Vitest, Playwright, axe-core, oxlint, tsx.
+- **Libraries:** React and React DOM, Vite, TypeScript, Zod, three.js and React Three Fiber, Phosphor Icons, Fontsource (Archivo, Fraunces fonts), pdfkit (sample PDFs), jsPDF (audit trail PDF), Vitest, Playwright, axe-core, oxlint, tsx.
 - **Reference only:** tax-number check-digit algorithms were cross-checked against the python-stdnum test vectors; no python-stdnum code is included.
