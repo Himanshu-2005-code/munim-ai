@@ -128,6 +128,12 @@ src/three/      3D scene and opening animation
 - Vouch prepares bank files; it never moves money.
 - Data stays in the browser (localStorage). Invoices are sent to the AI model only while an audit runs.
 
-## Credits
+## Credits and third-party components
 
-Built solo by Himanshu. All companies, tax numbers and bank accounts in the samples are fictional.
+Built solo by Himanshu during the hackathon window (first commit 25 Dec 2026). All companies, tax numbers and bank accounts in the samples are fictional.
+
+Everything below is used as-is under its own licence; none of it was written for this project:
+
+- **AI models and services:** Google Gemini 2.5 Flash and Flash-Lite (via the Vercel AI SDK `ai` and `@ai-sdk/google`), optionally routed through Vercel AI Gateway; European Central Bank reference rates via the Frankfurter API; the European Commission VIES VAT service.
+- **Libraries:** React and React DOM, Vite, TypeScript, Zod, three.js and React Three Fiber, Phosphor Icons, Fontsource (Archivo, Fraunces fonts), pdfkit (sample PDFs), Vitest, Playwright, axe-core, oxlint, tsx.
+- **Reference only:** tax-number check-digit algorithms were cross-checked against the python-stdnum test vectors; no python-stdnum code is included.
